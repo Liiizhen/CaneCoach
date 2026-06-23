@@ -1,0 +1,5 @@
+fastapi
+uvicorn[standard]
+psycopg2-binary
+pydantic
+# TODO (Yiyang, CC-2/CC-4): add python-jose[cryptography] + passlib[bcrypt] for real JWT + hashing
