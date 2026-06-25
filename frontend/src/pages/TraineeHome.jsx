@@ -4,11 +4,11 @@ import { createSession } from '../api'
 import { useAuth } from '../auth/AuthContext'
 
 export default function TraineeHome() {
-  const { user, signOut } = useAuth()
+  const { signOut } = useAuth()
   const navigate = useNavigate()
 
   const start = async (taskType) => {
-    const session = await createSession(user.id, taskType)
+    const session = await createSession(taskType)
     navigate(`/trainee/session/${session.id}`)
   }
 

@@ -6,6 +6,7 @@
 -- E1: accounts & access
 CREATE TABLE users (
   id            SERIAL PRIMARY KEY,
+  full_name     TEXT,
   email         TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   role          TEXT NOT NULL CHECK (role IN ('trainee', 'supervisor', 'admin')),
@@ -70,8 +71,8 @@ CREATE TABLE audit_log (
 
 -- Seed accounts for local dev. Password for both is "password" (SHA-256 below);
 -- placeholder hashing only — replace with bcrypt (CC-2).
-INSERT INTO users (email, password_hash, role) VALUES
-('trainee@example.com',    '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'trainee'),
-('supervisor@example.com', '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'supervisor');
+INSERT INTO users (full_name, email, password_hash, role) VALUES
+('Demo Trainee',    'trainee@example.com',    '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'trainee'),
+('Demo Supervisor', 'supervisor@example.com', '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'supervisor');
 
 INSERT INTO links (supervisor_id, trainee_id) VALUES (2, 1);

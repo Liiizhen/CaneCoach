@@ -18,11 +18,14 @@ async function request(path, options = {}) {
   return res.json()
 }
 
-export const register = (email, password, role) =>
-  request('/auth/register', { method: 'POST', body: JSON.stringify({ email, password, role }) })
+export const register = (email, password, role, fullName) =>
+  request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, role, full_name: fullName || null }),
+  })
 
 export const login = (email, password) =>
   request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 
-export const createSession = (ownerId, taskType) =>
-  request('/sessions', { method: 'POST', body: JSON.stringify({ owner_id: ownerId, task_type: taskType }) })
+export const createSession = (taskType) =>
+  request('/sessions', { method: 'POST', body: JSON.stringify({ task_type: taskType }) })

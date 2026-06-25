@@ -14,7 +14,7 @@ Sprint 2/3 — their routers are stubbed so teammates can fill them in.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.controllers import auth, sessions, health
+from app.controllers import auth, health, sessions, supervisor
 
 app = FastAPI(title="CaneCoach API", version="0.1.0")
 
@@ -29,5 +29,6 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(sessions.router)
+app.include_router(supervisor.router)
 
-# TODO (Sprint 2/3): include supervisor, feedback, validation routers here.
+# TODO (Sprint 2/3): include feedback and validation routers here.

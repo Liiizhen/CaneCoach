@@ -7,7 +7,7 @@ def get_by_email(email: str):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, email, password_hash, role FROM users WHERE email = %s;",
+                "SELECT id, full_name, email, password_hash, role FROM users WHERE email = %s;",
                 (email,),
             )
             return cur.fetchone()
@@ -15,17 +15,62 @@ def get_by_email(email: str):
         conn.close()
 
 
-def create(email: str, password_hash: str, role: str):
+def get_by_id(user_id: int):
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO users (email, password_hash, role) "
-                "VALUES (%s, %s, %s) RETURNING id, email, password_hash, role;",
-                (email, password_hash, role),
+                "SELECT id, full_name, email, password_hash, role FROM users WHERE id = %s;",
+                (user_id,),
+            )
+            return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def create(email: str, password_hash: str, role: str, full_name: str | None = None):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users (full_name, email, password_hash, role) "
+                "VALUES (%s, %s, %s, %s) RETURNING id, full_name, email, password_hash, role;",
+                (full_name, email, password_hash, role),
             )
             row = cur.fetchone()
         conn.commit()
         return row
+    finally:
+        conn.close()
+
+
+def update_password_hash(user_id: int, password_hash: str):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET password_hash = %s WHERE id = %s;",
+                (password_hash, user_id),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_linked_trainees(supervisor_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.full_name, u.email, u.role, l.linked_at
+                FROM links l
+                JOIN users u ON u.id = l.trainee_id
+                WHERE l.supervisor_id = %s
+                ORDER BY l.linked_at DESC;
+                """,
+                (supervisor_id,),
+            )
+            return cur.fetchall()
     finally:
         conn.close()
