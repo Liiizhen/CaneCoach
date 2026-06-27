@@ -37,14 +37,52 @@ export function RecordLivePage() {
 
   const initCamera = async () => {
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter(d => d.kind === 'videoinput');
+      // console.log('Available cameras:', videoDevices);
+
+      const physicalCamera = videoDevices.find(d => 
+        !d.label.toLowerCase().includes('virtual') && 
+        !d.label.toLowerCase().includes('huya')
+      );
+
+      const selectedDevice = physicalCamera || videoDevices[0];
+      // console.log('Using camera:', selectedDevice?.label);
+
+      const s = await navigator.mediaDevices.getUserMedia({
+        video: {
+          deviceId: selectedDevice?.deviceId ? { exact: selectedDevice.deviceId } : undefined,
+          width: { ideal: 640 },
+          height: { ideal: 480 }
+        },
+        audio: true
+      });
+
       setStream(s);
       setCameraError(false);
-      if (videoRef.current) videoRef.current.srcObject = s;
-    } catch {
+      if (videoRef.current) {
+        videoRef.current.srcObject = s;
+      }
+    } catch (err: any) {
+      console.error('Camera error details:', err);
+      console.error('Error name:', err.name);
+      console.error('Error message:', err.message);
       setCameraError(true);
-      speak('Camera access denied. Please grant permission and try again.');
-      addNotification({ type: 'error', message: 'Camera access denied. Please grant permission and try again.' });
+      let errorMessage = 'Camera access denied. ';
+      if (err.name === 'NotAllowedError') {
+        errorMessage += 'Please grant camera permission in your browser settings.';
+      } else if (err.name === 'NotFoundError') {
+        errorMessage += 'No camera device found. Please connect a camera.';
+      } else if (err.name === 'NotReadableError') {
+        errorMessage += 'Camera is in use by another application or having hardware issues.';
+      } else {
+        errorMessage += 'Please grant permission and try again.';
+      }
+      speak(errorMessage);
+      addNotification({
+        type: 'error',
+        message: errorMessage
+      });
     }
   };
 

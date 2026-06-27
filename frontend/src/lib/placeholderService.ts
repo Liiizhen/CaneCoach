@@ -11,12 +11,15 @@ import {
   placeholderAllTrainees,
 } from '../data/placeholder';
 
-async function fetchWithFallback<T>(url: string, fallback: T): Promise<T> {
+async function fetchWithFallback<T>(url: string, fallback?: T): Promise<T> {
   try {
     const response = await api.get<T>(url);
     return response.data;
   } catch {
-    return fallback;
+    if (fallback !== undefined) {
+      return fallback;
+    }
+    throw new Error(`Failed to fetch from ${url}`);
   }
 }
 
@@ -48,8 +51,8 @@ export async function fetchTraineeDashboard() {
   return fetchWithFallback('/trainee/dashboard', placeholderTraineeDashboard);
 }
 
-export async function fetchSessions() {
-  return fetchWithFallback('/sessions', placeholderSessions);
+export async function fetchSessions(): Promise<any[]> {
+  return fetchWithFallback('/sessions'/*, placeholderSessions*/);
 }
 
 export async function fetchSession(id: string) {
@@ -77,7 +80,7 @@ export async function fetchAllTrainees() {
   return fetchWithFallback('/supervisor/trainees', placeholderAllTrainees);
 }
 
-export async function createSession(data: { name: string; date: string; type: string; notes: string; exercises: { name: string; sets: number; reps: number; aiFocus: string }[] }) {
+export async function createSession(data: { task_type: string }) {
   try {
     const response = await api.post('/sessions', data);
     return response.data;
@@ -106,5 +109,87 @@ export async function uploadVideo(file: File, onProgress?: (pct: number) => void
       if (onProgress) onProgress(Math.min(pct, 100));
     }
     return { url: 'placeholder-video-url.mp4', sessionId: 'session-placeholder' };
+  }
+}
+
+export async function getSession(sessionId: string) {
+  try {
+    const response = await api.get(`/sessions/${sessionId}`);
+    return response.data;
+  } catch (error) {
+    console.warn('Get Session API failed, using placeholder data:', error);
+    const fallbackSession = placeholderSessions.find(s => s.id === sessionId);
+    if (fallbackSession) {
+      return fallbackSession;
+    }
+    return {
+      id: sessionId,
+      task_type: 'hand',
+      status: 'active',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+  }
+}
+
+export async function startStream(sessionId: string) {
+  try {
+    const response = await api.post(`/sessions/${sessionId}/stream/start`);
+    return response.data;
+  } catch (error) {
+    console.warn('Start Stream API failed, using placeholder data:', error);
+    return {
+      status: 'streaming',
+      message: 'Stream started (placeholder)',
+      sessionId,
+      started_at: new Date().toISOString()
+    };
+  }
+}
+
+export async function stopStream(sessionId: string) {
+  try {
+    const response = await api.post(`/sessions/${sessionId}/stream/stop`);
+    return response.data;
+  } catch (error) {
+    console.warn('Stop Stream API failed, using placeholder data:', error);
+    return {
+      id: sessionId,
+      status: 'ended',
+      message: 'Stream stopped (placeholder)',
+      ended_at: new Date().toISOString()
+    };
+  }
+}
+
+export async function startWebRTCSession(sessionId: string, sdpOffer: RTCSessionDescription | null) {
+  try {
+    const response = await api.post(`/sessions/${sessionId}/webrtc/offer`, {
+      sdp: sdpOffer
+    });
+    return response.data;
+  } catch (error) {
+    console.warn('WebRTC offer failed, using placeholder:', error);
+    throw error;
+    /*
+    return {
+      sdp: {
+        type: 'answer',
+        sdp: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\na=msid-semantic: WMS\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=ice-ufrag:placeholder\r\na=ice-pwd:placeholder\r\na=fingerprint:sha-256 00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00\r\na=setup:active\r\na=mid:0\r\na=sendrecv\r\na=rtpmap:111 opus/48000/2\r\na=ssrc:123456789 cname:placeholder\r\n'
+      }
+    };
+    */
+  }
+}
+
+export async function sendIceCandidate(sessionId: string, candidate: RTCIceCandidate) {
+  try {
+    const response = await api.post(`/sessions/${sessionId}/webrtc/ice`, {
+      candidate: candidate
+    });
+    return response.data;
+  } catch (error) {
+    console.warn('Send ICE candidate failed:', error);
+    return { success: true };
   }
 }

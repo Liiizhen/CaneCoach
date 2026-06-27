@@ -7,6 +7,8 @@ import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { TraineeDashboardPage } from './pages/trainee/DashboardPage';
 import { SessionNewPage } from './pages/trainee/SessionNewPage';
+import { LiveSessionPage } from './pages/trainee/LiveSessionPage';
+import { SessionsListPage } from './pages/trainee/SessionsListPage';
 import { RecordPage } from './pages/trainee/RecordPage';
 import { RecordLivePage } from './pages/trainee/RecordLivePage';
 import { RecordUploadPage } from './pages/trainee/RecordUploadPage';
@@ -36,6 +38,8 @@ function AppContent() {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<TraineeDashboardPage />} />
         <Route path="session/new" element={<SessionNewPage />} />
+        <Route path="live/:sessionId" element={<LiveSessionPage />} />
+        <Route path="sessions" element={<SessionsListPage />} />
         <Route path="record" element={<RecordPage />} />
         <Route path="record/live" element={<RecordLivePage />} />
         <Route path="record/upload" element={<RecordUploadPage />} />
