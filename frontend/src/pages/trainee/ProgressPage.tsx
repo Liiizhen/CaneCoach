@@ -41,7 +41,7 @@ export function ProgressPage() {
 
   const exerciseOptions = useMemo(() => {
     if (!data) return [{ value: 'all', label: 'All Exercises' }];
-    const names = [...new Set(data.sessionLog.map((l) => l.name))];
+    const names = Array.from(new Set(data.sessionLog.map((r) => r.name)));
     return [{ value: 'all', label: 'All Exercises' }, ...names.map((n) => ({ value: n, label: n }))];
   }, [data]);
 

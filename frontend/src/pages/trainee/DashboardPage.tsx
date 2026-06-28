@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Award, ArrowRight, CheckCircle2, Clock, Play, Plus, Target, TrendingUp } from 'lucide-react';
-import { Badge, Card, StatCard, Button, Spinner } from '../../components/ui';
+import { Award, ArrowRight, Clock, Play, Plus, Target, TrendingUp } from 'lucide-react';
+import { Card, StatCard, Button, Spinner } from '../../components/ui';
 // import { LineChartWrapper, RadarChartWrapper } from '../../components/charts/Chart';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -163,12 +163,14 @@ export function TraineeDashboardPage() {
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-[var(--color-text-primary)]">{getTaskLabel(s.task_type)}</span>
-                    <Badge variant={s.status === 'ended' ? 'success' : 'warning'}>
-                      <span className="flex items-center gap-1">
-                        {s.status === 'ended' ? <CheckCircle2 size={12} /> : <Clock size={12} />}
-                        {s.status === 'ended' ? 'Completed' : 'Pending'}
-                      </span>
-                    </Badge>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(s.status) === 'success'
+                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                      : getStatusTone(s.status) === 'warning'
+                        ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
+                        : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
+                      }`}>
+                      {getStatusLabel(s.status)}
+                    </span>
                   </div>
                   <span className="text-xs text-[var(--color-text-secondary)]">
                     {s.started_at ? new Date(s.started_at).toLocaleDateString() : 'No date'}
@@ -176,14 +178,6 @@ export function TraineeDashboardPage() {
                   <p className="text-xs text-[var(--color-text-muted)] truncate">Session #{String(s.id).slice(0, 8)}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(s.status) === 'success'
-                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
-                      : getStatusTone(s.status) === 'warning'
-                        ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
-                        : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
-                    }`}>
-                    {getStatusLabel(s.status)}
-                  </span>
                   <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/live/${s.id}`)} data-announce={`View Session ${s.id}`}>
                     View
                   </Button>

@@ -1,8 +1,9 @@
-export function getTaskLabel(taskType: string): string {
+export function getTaskLabel(taskType?: string): string {
     const labels: Record<string, string> = {
-        hand: 'Hand Practice',
-        sweep: 'Sweep Practice'
+        hand: 'Hand Roll Practice',
+        sweep: 'Sweep Width / Speed Practice'
     };
+    if (!taskType) return 'Unknown';
     return labels[taskType] || taskType || 'Unknown';
 }
 
@@ -110,4 +111,10 @@ export function isSessionCompleted(status: string): boolean {
 
 export function isSessionActive(status: string): boolean {
     return status === 'active' || status === 'streaming';
+}
+
+export function scoreColor(s: number) {
+  if (s >= 85) return 'var(--color-success)';
+  if (s >= 75) return 'var(--color-warning)';
+  return 'var(--color-danger)';
 }
