@@ -196,35 +196,9 @@ export const placeholderTraineeProgress: TraineeProgress = {
 };
 
 export const placeholderAllReviews: ReviewListItem[] = [
-  { id: 'session-3', traineeName: 'Alex Chen', sessionName: 'Core Workout', exercise: 'Core Workout', date: '2026-06-14', formScore: 90, rangeScore: 85, symmetryScore: 88, totalScore: 88, status: 'pending' },
-  { id: 'session-4', traineeName: 'Maria Garcia', sessionName: 'Full Body Stretch', exercise: 'Full Body Stretch', date: '2026-06-15', formScore: 78, rangeScore: 82, symmetryScore: 76, totalScore: 79, status: 'pending' },
-  { id: 'session-5', traineeName: 'James Lee', sessionName: 'Strength Training', exercise: 'Strength Training', date: '2026-06-13', formScore: 70, rangeScore: 68, symmetryScore: 72, totalScore: 70, status: 'pending' },
-  { id: 'sl-1', traineeName: 'Alex Chen', sessionName: 'Upper Body Mobility', exercise: 'Upper Body Mobility', date: '2026-06-18', formScore: 85, rangeScore: 78, symmetryScore: 82, totalScore: 82, status: 'reviewed' },
-  { id: 'sl-2', traineeName: 'Maria Garcia', sessionName: 'Lower Body Strength', exercise: 'Lower Body Strength', date: '2026-06-16', formScore: 72, rangeScore: 80, symmetryScore: 65, totalScore: 72, status: 'reviewed' },
-  { id: 'session-1', traineeName: 'Sarah Kim', sessionName: 'Morning Yoga', exercise: 'Morning Yoga', date: '2026-06-12', formScore: 88, rangeScore: 86, symmetryScore: 92, totalScore: 89, status: 'reviewed' },
-  { id: 'session-2', traineeName: 'David Park', sessionName: 'Cardio Session', exercise: 'Cardio Session', date: '2026-06-10', formScore: 65, rangeScore: 62, symmetryScore: 70, totalScore: 66, status: 'reviewed' },
-  { id: 'session-6', traineeName: 'Emily Zhang', sessionName: 'Pilates Routine', exercise: 'Pilates Routine', date: '2026-06-08', formScore: 82, rangeScore: 79, symmetryScore: 85, totalScore: 82, status: 'reviewed' },
-  { id: 'session-7', traineeName: 'Sarah Kim', sessionName: 'HIIT Workout', exercise: 'HIIT Workout', date: '2026-06-05', formScore: 91, rangeScore: 88, symmetryScore: 90, totalScore: 90, status: 'reviewed' },
-  { id: 'session-8', traineeName: 'David Park', sessionName: 'Stretching Routine', exercise: 'Stretching Routine', date: '2026-06-03', formScore: 58, rangeScore: 55, symmetryScore: 62, totalScore: 58, status: 'pending' },
-  { id: 'session-9', traineeName: 'Emily Zhang', sessionName: 'Balance Training', exercise: 'Balance Training', date: '2026-06-01', formScore: 87, rangeScore: 84, symmetryScore: 86, totalScore: 86, status: 'reviewed' },
 ];
 
 export const placeholderAllTrainees: TraineeSummary[] = [
-  { name: 'Alex Chen', avgScore: 80, sessions: 12, progress: 12 },
-  { name: 'Maria Garcia', avgScore: 82, sessions: 10, progress: 8 },
-  { name: 'James Lee', avgScore: 76, sessions: 8, progress: 11 },
-  { name: 'Sarah Kim', avgScore: 88, sessions: 15, progress: 5 },
-  { name: 'David Park', avgScore: 71, sessions: 6, progress: 15 },
-  { name: 'Emily Zhang', avgScore: 85, sessions: 11, progress: 9 },
-  { name: 'Michael Brown', avgScore: 73, sessions: 7, progress: 18 },
-  { name: 'Jessica Davis', avgScore: 90, sessions: 14, progress: 4 },
-  { name: 'Chris Wilson', avgScore: 68, sessions: 5, progress: 22 },
-  { name: 'Anna Taylor', avgScore: 84, sessions: 9, progress: 7 },
-  { name: 'Ryan Martinez', avgScore: 77, sessions: 13, progress: 10 },
-  { name: 'Lisa Anderson', avgScore: 79, sessions: 8, progress: 6 },
-  { name: 'Kevin Thomas', avgScore: 81, sessions: 10, progress: 14 },
-  { name: 'Nancy Jackson', avgScore: 86, sessions: 12, progress: 3 },
-  { name: 'Tom White', avgScore: 69, sessions: 4, progress: 25 },
 ];
 
 export const placeholderSupervisorStats: SupervisorStats = {

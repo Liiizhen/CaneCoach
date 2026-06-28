@@ -120,13 +120,15 @@ export interface TraineeProgress {
 }
 
 export interface TraineeSummary {
-  name: string;
-  avgScore: number;
-  sessions: number;
-  progress: number;
+  id: number;
+  full_name: string;
+  email: string;
+  role: string;
+  linked_at: string;
 }
 
 export interface ReviewListItem {
+  /*
   id: string;
   traineeName: string;
   sessionName: string;
@@ -137,6 +139,14 @@ export interface ReviewListItem {
   symmetryScore: number;
   totalScore: number;
   status: 'pending' | 'reviewed';
+  */
+  id: number;
+  owner_id: number;
+  trainee_name: string;
+  trainee_email: string;
+  task_type?: string;
+  status: 'live' | 'other';
+  started_at: string;
 }
 
 export interface SupervisorStats {
