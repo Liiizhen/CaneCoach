@@ -1,13 +1,17 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect/*, type ReactNode*/ } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Play, FileDown, Share2, Check, AlertTriangle, ChevronDown, Info } from 'lucide-react';
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Card, Spinner, Button } from '../../components/ui';
-import { RadarChartWrapper } from '../../components/charts/Chart';
+import { Play, FileDown, Share2/*, ChevronDown*/ } from 'lucide-react';
+// import { Play, FileDown, Share2, Check, AlertTriangle, ChevronDown, Info } from 'lucide-react';
+// import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { /*Card,*/ Spinner, Button } from '../../components/ui';
+// import { RadarChartWrapper } from '../../components/charts/Chart';
 import { useSpeech } from '../../hooks/useSpeech';
 import { fetchAnalysisResult } from '../../lib/placeholderService';
 import type { AnalysisResult } from '../../types';
+import { VideoReview } from '../../components/video/VideoReview';
+import type { VideoAnnotation } from '../../types';
 
+/*
 function scoreGrade(score: number): string {
   if (score >= 85) return 'Excellent';
   if (score >= 80) return 'Good';
@@ -50,6 +54,14 @@ function AccordionSection({ title, count, open, onToggle, children }: { title: s
     </Card>
   );
 }
+*/
+
+const sampleAnnotations: VideoAnnotation[] = [
+  { id: 'ann-1', timestamp: '00:03', timestampSeconds: 3, text: 'Good initial setup — feet hip-width apart, neutral spine.', coach: 'Coach Rivera', type: 'positive' },
+  { id: 'ann-2', timestamp: '00:08', timestampSeconds: 8, text: 'Slight forward lean during descent — keep chest upright.', coach: 'Coach Rivera', type: 'warning' },
+  { id: 'ann-3', timestamp: '00:14', timestampSeconds: 14, text: 'Depth is adequate but could go 2 inches lower for full ROM.', coach: 'Coach Rivera', type: 'info' },
+  { id: 'ann-4', timestamp: '00:22', timestampSeconds: 22, text: 'Strong lockout at the top — good control throughout.', coach: 'Coach Rivera', type: 'positive' },
+];
 
 export function ResultsPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -57,7 +69,7 @@ export function ResultsPage() {
   const { speak } = useSpeech();
   const [data, setData] = useState<AnalysisResult | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeSection, setActiveSection] = useState<string | null>('keyFindings');
+  // const [activeSection, setActiveSection] = useState<string | null>('keyFindings');
 
   useEffect(() => {
     document.title = 'Analysis Results - DONUT';
@@ -72,7 +84,7 @@ export function ResultsPage() {
   }, [sessionId]);
 
   if (loading || !data) return <Spinner size="lg" label="Loading results" />;
-
+  /*
   const metrics = Object.entries(data.metrics).map(([key, value]) => ({
     key,
     label: metricLabels[key] || key.replace(/([A-Z])/g, ' $1').trim(),
@@ -85,6 +97,7 @@ export function ResultsPage() {
   const radarData = metrics.map((m) => ({ metric: m.label, value: m.value }));
 
   const scoreByRep = data.scoreByRep.map((r) => ({ ...r, fill: repColors[r.label] }));
+  */
 
   return (
     <div className="flex flex-col gap-6">
@@ -109,6 +122,7 @@ export function ResultsPage() {
         </div>
       </div>
 
+      {/*
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card padding="lg" className="flex items-center gap-6">
           <div className="relative shrink-0">
@@ -239,6 +253,18 @@ export function ResultsPage() {
           ))}
         </AccordionSection>
       </div>
+      */}
+
+      <VideoReview
+        // videoSrc="http://vjs.zencdn.net/v/oceans.mp4"
+        videoSrc="/videos/pose_sam_sweep.mp4"
+        athleteName="Alex Chen"
+        sessionName="Deadlift Mechanics"
+        date="2026-06-11"
+        initialAnnotations={sampleAnnotations}
+        onBack={() => navigate('/trainee/results/session-placeholder')}
+      />
+
     </div>
   );
 }

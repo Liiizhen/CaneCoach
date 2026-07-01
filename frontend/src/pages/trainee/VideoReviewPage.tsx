@@ -23,7 +23,8 @@ export function VideoReviewPage() {
   return (
     <div>
       <VideoReview
-        videoSrc="http://vjs.zencdn.net/v/oceans.mp4"
+        // videoSrc="http://vjs.zencdn.net/v/oceans.mp4"
+        videoSrc="/videos/pose_sam_sweep.mp4"
         athleteName="Alex Chen"
         sessionName="Deadlift Mechanics"
         date="2026-06-11"

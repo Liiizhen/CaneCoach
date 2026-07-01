@@ -38,7 +38,8 @@ export function ReviewPage() {
 
   return (
     <VideoReview
-      videoSrc="http://vjs.zencdn.net/v/oceans.mp4"
+      // videoSrc="http://vjs.zencdn.net/v/oceans.mp4"
+      videoSrc="/videos/pose_sam_sweep.mp4"
       athleteName={session.traineeName || 'Trainee'}
       sessionName={session.name}
       date={session.date}
