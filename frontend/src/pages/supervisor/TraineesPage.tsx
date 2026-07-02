@@ -62,10 +62,13 @@ export function TraineesPage() {
       </div>
       <Card padding="lg">
         <div className="flex flex-col gap-2">
+          {/*
+            to={`/supervisor/trainee-progress/${encodeURIComponent(trainee.full_name)}`}
+          */}
           {paginated.map((trainee) => (
             <Link
               key={trainee.id}
-              to={`/supervisor/trainee-progress/${encodeURIComponent(trainee.full_name)}`}
+              to={`#`}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`View details for ${trainee.full_name}`}
             >
