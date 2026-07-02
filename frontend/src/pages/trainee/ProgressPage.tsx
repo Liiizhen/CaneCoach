@@ -69,7 +69,7 @@ export function ProgressPage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">My Progress History</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">{user?.name}</p>
+        <p className="text-sm text-[var(--color-text-secondary)]">{user?.full_name}</p>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s) => (

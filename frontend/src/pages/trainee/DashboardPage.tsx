@@ -42,7 +42,7 @@ export function TraineeDashboardPage() {
         setRecentSessions(sortedSessions.slice(0, 5));
 
         setLoading(false);
-        const name = user?.name?.split(' ')[0] || 'User';
+        const name = user?.full_name || 'User';
         speak(`Welcome back, ${name}`);
       } catch (error) {
         console.error('Failed to load data:', error);
@@ -66,7 +66,7 @@ export function TraineeDashboardPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Welcome back, {user?.name?.split(' ')[0] || 'User'}</h1>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Welcome back, {user?.full_name || 'User'}</h1>
           <p className="text-sm text-[var(--color-text-secondary)]">{new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
         </div>
         <div className="flex gap-2 shrink-0">

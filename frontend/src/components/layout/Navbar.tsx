@@ -79,12 +79,12 @@ export function Navbar({ items, role }: NavbarProps) {
               className="flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-md hover:bg-[var(--color-bg-tertiary)] transition-colors"
               aria-haspopup="true"
               aria-expanded={menuOpen}
-              data-announce={`User menu, ${user?.name}`}
+              data-announce={`User menu, ${user?.full_name}`}
             >
               <div className="w-7 h-7 rounded-full bg-[var(--color-accent)] flex items-center justify-center text-xs font-bold text-white">
-                {user?.name?.charAt(0) || 'U'}
+                {user?.full_name?.charAt(0) || 'U'}
               </div>
-              <span className="hidden sm:inline">{user?.name}</span>
+              <span className="hidden sm:inline">{user?.full_name}</span>
               <Badge role={role} />
               <ChevronDown size={14} />
             </button>

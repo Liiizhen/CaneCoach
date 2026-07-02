@@ -43,7 +43,7 @@ export function ReviewPage() {
       athleteName={session.traineeName || 'Trainee'}
       sessionName={session.name}
       date={session.date}
-      coachName={user?.name || 'Coach'}
+      coachName={user?.full_name || 'Coach'}
       initialAnnotations={sampleAnnotations}
       onBack={() => navigate('/supervisor/dashboard')}
     />

@@ -1,11 +1,10 @@
-export type UserRole = 'trainee' | 'supervisor';
+export type UserRole = 'trainee' | 'supervisor' | 'admin';
 
 export interface User {
-  id: string;
-  name: string;
+  id: number;
+  full_name: string | null;
   email: string;
   role: UserRole;
-  avatar?: string;
 }
 
 export interface AuthState {
