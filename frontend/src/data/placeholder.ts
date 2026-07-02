@@ -1,20 +1,4 @@
-import type { User, AnalysisResult, Session, TraineeProgress, SupervisorStats, ReviewListItem, TraineeSummary } from '../types';
-
-export const placeholderUser: User = {
-  id: 'user-1',
-  name: 'Alex Chen',
-  email: 'trainee@example.com',
-  role: 'trainee',
-  avatar: '',
-};
-
-export const placeholderSupervisor: User = {
-  id: 'super-1',
-  name: 'Dr. Sarah Williams',
-  email: 'supervisor@example.com',
-  role: 'supervisor',
-  avatar: '',
-};
+import type { AnalysisResult, Session, TraineeProgress, SupervisorStats, ReviewListItem, TraineeSummary } from '../types';
 
 export const placeholderSessions: Session[] = [
   {
