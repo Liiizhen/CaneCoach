@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button, Input, RadioGroup, Card } from '../../components/ui';
-import { useAuthStore } from '../../stores/authStore';
+// import { useAuthStore } from '../../stores/authStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { useSpeech } from '../../hooks/useSpeech';
 import { register as placeholderRegister } from '../../lib/placeholderService';
@@ -20,7 +20,7 @@ type FormData = z.infer<typeof schema>;
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { setAuth } = useAuthStore();
+  // const { setAuth } = useAuthStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
   const [loading, setLoading] = useState(false);
