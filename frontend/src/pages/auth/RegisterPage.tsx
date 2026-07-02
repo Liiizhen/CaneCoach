@@ -48,8 +48,9 @@ export function RegisterPage() {
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     try {
-      const result = await placeholderRegister(data.name, data.email, data.password, data.role);
-      setAuth(result.user, result.token);
+      await placeholderRegister(data.name, data.email, data.password, data.role);
+      // const result = await placeholderRegister(data.name, data.email, data.password, data.role);
+      // setAuth(result.user, result.token);
       speak('Account created successfully');
       addNotification({ type: 'success', message: 'Account created successfully' });
       const dest = '/login'; // result.user.role === 'supervisor' ? '/supervisor/dashboard' : '/trainee/dashboard';
