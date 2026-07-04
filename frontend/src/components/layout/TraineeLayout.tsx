@@ -5,7 +5,7 @@ const navItems = [
   { path: '/trainee/dashboard', label: 'Dashboard' },
   { path: '/trainee/session/new', label: 'Start Practice' },
   { path: '/trainee/sessions', label: 'Sessions' },
-  // { path: '/trainee/record', label: 'Record/Upload' },
+  { path: '/trainee/record', label: 'Record/Upload' },
   // { path: '/trainee/progress', label: 'My Progress' },
 ];
 

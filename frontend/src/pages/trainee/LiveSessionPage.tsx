@@ -11,6 +11,7 @@ export function LiveSessionPage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
@@ -23,6 +24,7 @@ export function LiveSessionPage() {
   const [loading, setLoading] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [isAudioConnected, setIsAudioConnected] = useState(false);
 
   const [feedback] = useState([
     { 
@@ -47,6 +49,9 @@ export function LiveSessionPage() {
       if (peerConnectionRef.current) {
         peerConnectionRef.current.close();
         peerConnectionRef.current = null;
+      }
+      if (audioRef.current) {
+        audioRef.current.srcObject = null;
       }
       stream?.getTracks().forEach((t) => t.stop());
     };
@@ -73,7 +78,6 @@ export function LiveSessionPage() {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const videoDevices = devices.filter(d => d.kind === 'videoinput');
-      // console.log('Available cameras:', videoDevices);
 
       const physicalCamera = videoDevices.find(d => 
         !d.label.toLowerCase().includes('virtual') && 
@@ -81,7 +85,6 @@ export function LiveSessionPage() {
       );
 
       const selectedDevice = physicalCamera || videoDevices[0];
-      // console.log('Using camera:', selectedDevice?.label);
 
       const s = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -170,19 +173,30 @@ export function LiveSessionPage() {
         speak('Stream connection failed');
         addNotification({ type: 'error', message: 'Stream connection failed' });
         setIsStreaming(false);
+        setIsAudioConnected(false);
         setStreamStatus('not started');
       } else if (pc.connectionState === 'disconnected') {
         speak('Stream disconnected');
         addNotification({ type: 'warning', message: 'Stream disconnected' });
+        setIsAudioConnected(false);
       }
     };
 
     pc.ontrack = (event) => {
       console.log('Remote track received:', event.track);
+      if (event.track.kind === 'audio' && audioRef.current) {
+        audioRef.current.srcObject = event.streams[0];
+        audioRef.current.play().catch((err) => {
+          console.warn('Audio play failed:', err);
+        });
+        setIsAudioConnected(true);
+        speak('Audio connection established');
+        addNotification({ type: 'success', message: 'Audio connection established' });
+      }
     };
 
     const offer = await pc.createOffer({
-      offerToReceiveAudio: false,
+      offerToReceiveAudio: true,
       offerToReceiveVideo: false
     });
     await pc.setLocalDescription(offer);
@@ -252,6 +266,10 @@ export function LiveSessionPage() {
         peerConnectionRef.current = null;
       }
 
+      if (audioRef.current) {
+        audioRef.current.srcObject = null;
+      }
+
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
         setStream(null);
@@ -264,6 +282,7 @@ export function LiveSessionPage() {
       setSession(result);
       setStreamStatus('ended');
       setIsStreaming(false);
+      setIsAudioConnected(false);
       
       speak('Session ended');
       addNotification({ type: 'success', message: 'Session ended successfully' });
@@ -319,6 +338,8 @@ export function LiveSessionPage() {
               </div>
             ) : (
               <div className="relative aspect-video bg-black rounded-[var(--radius-card)] overflow-hidden">
+                <audio ref={audioRef} autoPlay className="hidden" />
+                
                 <video 
                   ref={videoRef} 
                   autoPlay 
@@ -341,6 +362,13 @@ export function LiveSessionPage() {
                   <div className="absolute top-4 left-4 flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-full">
                     <span className="w-3 h-3 rounded-full bg-[var(--color-success)] animate-pulse" />
                     <span className="text-sm font-bold text-[var(--color-success)]">LIVE</span>
+                  </div>
+                )}
+
+                {isAudioConnected && (
+                  <div className="absolute top-4 right-4 flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-full">
+                    <span className="w-2 h-2 rounded-full bg-[var(--color-success)] animate-pulse" />
+                    <span className="text-xs font-medium text-[var(--color-success)]">Audio</span>
                   </div>
                 )}
               </div>

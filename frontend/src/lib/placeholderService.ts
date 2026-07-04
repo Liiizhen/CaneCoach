@@ -7,8 +7,8 @@ import {
   placeholderAnalysisResult,
   placeholderTraineeProgress,
   placeholderSupervisorStats,
-  placeholderAllReviews,
-  placeholderAllTrainees,
+  // placeholderAllReviews,
+  // placeholderAllTrainees,
 } from '../data/placeholder';
 
 async function fetchWithFallback<T>(url: string, fallback?: T): Promise<T> {
@@ -72,12 +72,13 @@ export async function fetchSupervisorStats() {
   return fetchWithFallback('/supervisor/stats', placeholderSupervisorStats);
 }
 
-export async function fetchAllReviews() {
-  return fetchWithFallback('/supervisor/reviews', placeholderAllReviews);
+export async function fetchAllReviews(): Promise<any[]> {
+  // return fetchWithFallback('/supervisor/reviews'/*, placeholderAllReviews*/);
+  return fetchWithFallback('/sessions'/*, placeholderAllReviews*/);
 }
 
-export async function fetchAllTrainees() {
-  return fetchWithFallback('/supervisor/trainees', placeholderAllTrainees);
+export async function fetchAllTrainees(): Promise<any[]> {
+  return fetchWithFallback('/supervisor/trainees'/*, placeholderAllTrainees*/);
 }
 
 export async function createSession(data: { task_type: string }) {

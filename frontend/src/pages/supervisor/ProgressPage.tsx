@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { TrendingUp, Award, Users, BarChart3 } from 'lucide-react';
+import { Users, BarChart3 } from 'lucide-react';
 import { Card, StatCard, Spinner } from '../../components/ui';
 import { LineChartWrapper, BarChartWrapper } from '../../components/charts/Chart';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -37,23 +37,11 @@ export function SupervisorProgressPage() {
     }));
   }, [stats]);
 
-  const topPerformer = useMemo(() => {
-    if (trainees.length === 0) return null;
-    return trainees.reduce((best, t) => t.avgScore > best.avgScore ? t : best);
-  }, [trainees]);
-
-  const mostImproved = useMemo(() => {
-    if (trainees.length === 0) return null;
-    return trainees.reduce((best, t) => t.progress > best.progress ? t : best);
-  }, [trainees]);
-
   if (loading || !stats) return <Spinner size="lg" label="Loading reports" />;
 
   const statCards = [
     { label: 'Active Trainees', value: trainees.length, icon: <Users size={24} /> },
     { label: 'Group Avg Score', value: stats.groupAvgScore, icon: <BarChart3 size={24} /> },
-    { label: 'Top Performer', value: topPerformer ? `${topPerformer.name} (${topPerformer.avgScore})` : '-', icon: <Award size={24} /> },
-    { label: 'Most Improved', value: mostImproved ? `${mostImproved.name} (+${mostImproved.progress}%)` : '-', icon: <TrendingUp size={24} /> },
   ];
 
   return (
@@ -89,6 +77,7 @@ export function SupervisorProgressPage() {
             layout="horizontal"
           />
         </Card>
+        {/*
         <Card padding="lg">
           <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">Trainee Score Comparison</h2>
           <BarChartWrapper
@@ -99,6 +88,7 @@ export function SupervisorProgressPage() {
             height={300}
           />
         </Card>
+        */}
       </div>
     </div>
   );

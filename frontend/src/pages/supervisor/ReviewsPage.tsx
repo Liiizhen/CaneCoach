@@ -1,13 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { Calendar, ChevronRight, Clock } from 'lucide-react';
 import { Search, Filter } from 'lucide-react';
-import { Card, Badge, Button, Spinner, Select } from '../../components/ui';
+import { Card, Spinner, Select } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { fetchAllReviews } from '../../lib/placeholderService';
 import type { ReviewListItem } from '../../types';
+import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
 
 export function ReviewsPage() {
-  const navigate = useNavigate();
   const { speak } = useSpeech();
   const [data, setData] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -24,7 +25,7 @@ export function ReviewsPage() {
   }, []);
 
   const traineeOptions = useMemo(() => {
-    const names = [...new Set(data.map((r) => r.traineeName))];
+    const names = Array.from(new Set(data.map((r) => r.trainee_name)));
     return [{ value: 'all', label: 'All Trainees' }, ...names.map((n) => ({ value: n, label: n }))];
   }, [data]);
 
@@ -36,20 +37,14 @@ export function ReviewsPage() {
       list = list.filter((r) => r.status === statusFilter);
     }
     if (traineeFilter !== 'all') {
-      list = list.filter((r) => r.traineeName === traineeFilter);
+      list = list.filter((r) => r.trainee_name === traineeFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
-      list = list.filter((r) => r.traineeName.toLowerCase().includes(q) || r.sessionName.toLowerCase().includes(q));
+      list = list.filter((r) => r.trainee_name.toLowerCase().includes(q) || r.trainee_email.toLowerCase().includes(q));
     }
     return list;
   }, [data, statusFilter, traineeFilter, search]);
-
-  function scoreColor(s: number) {
-    if (s >= 85) return 'var(--color-success)';
-    if (s >= 75) return 'var(--color-warning)';
-    return 'var(--color-danger)';
-  }
 
   if (loading) return <Spinner size="lg" label="Loading reviews" />;
 
@@ -76,8 +71,8 @@ export function ReviewsPage() {
           <Select
             options={[
               { value: 'all', label: 'All Status' },
-              { value: 'pending', label: 'Pending' },
-              { value: 'reviewed', label: 'Reviewed' },
+              { value: 'live', label: 'Live' },
+              { value: 'other', label: 'Other' },
             ]}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -92,57 +87,54 @@ export function ReviewsPage() {
         </div>
       </div>
       <Card padding="lg">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-[var(--color-text-muted)] border-b border-[var(--color-border)]">
-                <th className="text-left py-2 pr-4 font-medium">Trainee</th>
-                <th className="text-left py-2 pr-4 font-medium">Session</th>
-                <th className="text-left py-2 pr-4 font-medium">Date</th>
-                <th className="text-center py-2 pr-4 font-medium">Form</th>
-                <th className="text-center py-2 pr-4 font-medium">Range</th>
-                <th className="text-center py-2 pr-4 font-medium">Symmetry</th>
-                <th className="text-center py-2 pr-4 font-medium">Total</th>
-                <th className="text-center py-2 pr-4 font-medium">Status</th>
-                <th className="text-right py-2 font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredData.map((review) => (
-                <tr key={review.id} className="border-b border-[var(--color-border)] hover:bg-[var(--color-bg-tertiary)]/50 transition-colors">
-                  <td className="py-3 pr-4 text-[var(--color-text-primary)] font-medium">{review.traineeName}</td>
-                  <td className="py-3 pr-4 text-[var(--color-text-secondary)]">{review.sessionName}</td>
-                  <td className="py-3 pr-4 text-[var(--color-text-secondary)]">{review.date}</td>
-                  <td className="py-3 pr-4 text-center"><span style={{ color: scoreColor(review.formScore) }}>{review.formScore}</span></td>
-                  <td className="py-3 pr-4 text-center"><span style={{ color: scoreColor(review.rangeScore) }}>{review.rangeScore}</span></td>
-                  <td className="py-3 pr-4 text-center"><span style={{ color: scoreColor(review.symmetryScore) }}>{review.symmetryScore}</span></td>
-                  <td className="py-3 pr-4 text-center">
-                    <span className="inline-flex items-center justify-center min-w-[2rem] px-1.5 py-0.5 rounded-md border text-sm font-medium" style={{ borderColor: scoreColor(review.totalScore), color: scoreColor(review.totalScore) }}>{review.totalScore}</span>
-                  </td>
-                  <td className="py-3 pr-4 text-center">
-                    <Badge variant={review.status === 'reviewed' ? 'success' : 'warning'}>
-                      {review.status === 'reviewed' ? 'Reviewed' : 'Pending'}
-                    </Badge>
-                  </td>
-                  <td className="py-3 text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => navigate(`/supervisor/review/${review.id}`)}
-                      data-announce={`Review ${review.sessionName} for ${review.traineeName} on ${review.date}`}
-                    >
-                      {review.status === 'reviewed' ? 'View' : 'Review'}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {filteredData.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="py-8 text-center text-[var(--color-text-muted)]">No reviews found</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+        <div className="flex flex-col gap-2">
+          {filteredData.map((session) => (
+            <Link
+              key={session.id}
+              to={`/supervisor/review/${session.id}`}
+              className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
+              data-announce={`Session ${session.id}: ${getTaskLabel(session.task_type)}, ${getStatusLabel(session.status)}`}
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <strong className="text-[var(--color-text-primary)]">
+                    {getTaskLabel(session.task_type)}
+                  </strong>
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(session.status) === 'success'
+                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                      : getStatusTone(session.status) === 'warning'
+                        ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
+                        : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
+                    }`}>
+                    {getStatusLabel(session.status)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">
+                  <span className="flex items-center gap-1">
+                    <Calendar size={14} />
+                    {formatDate(session.started_at)}
+                  </span>
+                  {session.started_at && (
+                    <span className="flex items-center gap-1">
+                      <Clock size={14} />
+                      {formatTime(session.started_at)}
+                    </span>
+                  )}
+                  {session.trainee_email && (
+                    <span className="flex items-center gap-1">
+                      {session.trainee_name}({session.trainee_email})
+                    </span>
+                  )}
+                  {session.id && (
+                    <span className="text-[var(--color-text-muted)]">
+                      #{String(session.id).slice(0, 8)}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+            </Link>
+          ))}
         </div>
       </Card>
     </div>

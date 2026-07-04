@@ -3,9 +3,9 @@ import { Navbar } from './Navbar';
 
 const navItems = [
   { path: '/supervisor/dashboard', label: 'Overview' },
-  { path: '/supervisor/reviews', label: 'Reviews' },
+  { path: '/supervisor/reviews', label: 'Live Sessions' },
   { path: '/supervisor/trainees', label: 'Trainees' },
-  { path: '/supervisor/progress', label: 'Reports' },
+  // { path: '/supervisor/progress', label: 'Reports' },
 ];
 
 export function SupervisorLayout() {

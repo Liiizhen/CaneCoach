@@ -49,7 +49,7 @@ export function LoginPage() {
     try {
       const result = await login(data.email, data.password, data.role);
       setAuth(result.user, result.token);
-      const msg = `Welcome back, ${result.user.name || data.email}`;
+      const msg = `Welcome back, ${result.user.full_name || data.email}`;
       // speak(msg);
       addNotification({ type: 'success', message: msg });
       const dest = result.user.role === 'supervisor' ? '/supervisor/dashboard' : '/trainee/dashboard';
