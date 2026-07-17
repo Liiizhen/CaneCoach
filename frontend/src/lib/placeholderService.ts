@@ -97,6 +97,10 @@ export async function uploadVideo(file: File, onProgress?: (pct: number) => void
   formData.append('video', file);
   try {
     const response = await api.post('/upload/video', formData, {
+      // Override the client's default application/json so the browser sets a
+      // multipart boundary; CV analysis of a full clip needs a long timeout.
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 300000,
       onUploadProgress: (e) => {
         if (e.total && onProgress) {
           onProgress(Math.round((e.loaded * 100) / e.total));

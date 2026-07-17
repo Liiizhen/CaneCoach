@@ -5,3 +5,9 @@ pydantic
 PyJWT
 passlib[bcrypt]
 bcrypt==4.0.1
+python-multipart
+# CV pipeline (E5 video analysis)
+onnxruntime
+opencv-python-headless
+numpy
+mediapipe

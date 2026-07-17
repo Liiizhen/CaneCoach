@@ -4,7 +4,7 @@ import { Radio, Square, Volume2, Mic, MicOff, Camera as CameraIcon, CameraOff } 
 import { Button, Card } from '../../components/ui';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { getSession, startStream, stopStream, startWebRTCSession, sendIceCandidate } from '../../lib/placeholderService';
+import { getSession, startStream, stopStream } from '../../lib/placeholderService';
 import { getTaskLabel, getStatusLabel, getStatusTone } from '../../utils/session';
 
 export function LiveSessionPage() {
@@ -12,7 +12,10 @@ export function LiveSessionPage() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const frameTimerRef = useRef<number | null>(null);
+  const inflightRef = useRef(false);
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
 
@@ -26,16 +29,20 @@ export function LiveSessionPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isAudioConnected, setIsAudioConnected] = useState(false);
 
+  // Real-time cues pushed by the CV WebSocket while streaming.
+  const [liveEvents, setLiveEvents] = useState<{ t: number; kind: string; cue: string }[]>([]);
+  const [liveSignal, setLiveSignal] = useState('');
+
   const [feedback] = useState([
-    { 
-      type: 'Design placeholder', 
-      spokenMessage: 'A little wider.', 
-      screenReaderMessage: 'Example cue for sweep width feedback.' 
+    {
+      type: 'Design placeholder',
+      spokenMessage: 'A little wider.',
+      screenReaderMessage: 'Example cue for sweep width feedback.'
     },
-    { 
-      type: 'Design placeholder', 
-      spokenMessage: 'Slow down.', 
-      screenReaderMessage: 'Example cue for sweep cadence feedback.' 
+    {
+      type: 'Design placeholder',
+      spokenMessage: 'Slow down.',
+      screenReaderMessage: 'Example cue for sweep cadence feedback.'
     }
   ]);
 
@@ -46,10 +53,7 @@ export function LiveSessionPage() {
     initCamera();
 
     return () => {
-      if (peerConnectionRef.current) {
-        peerConnectionRef.current.close();
-        peerConnectionRef.current = null;
-      }
+      stopLiveStream();
       if (audioRef.current) {
         audioRef.current.srcObject = null;
       }
@@ -134,81 +138,131 @@ export function LiveSessionPage() {
     }
   }, [stream, micMuted]);
 
-  const createWebRTCConnection = async () => {
-    if (!sessionId) {
-      setMessage('Session ID is missing');
-      speak('Session ID is missing');
-      return;
-    }
+  // ---- live CV stream: webcam JPEG frames -> backend models -> keypoints + cues ----
 
-    const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' }
-      ],
-      bundlePolicy: 'max-bundle',
-      rtcpMuxPolicy: 'require'
-    });
+  const SWEEP_EDGES: [number, number][] = [[0, 1], [0, 2], [1, 3], [2, 3]]; // torso box
+  const HAND_EDGES: [number, number][] = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10],
+    [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18],
+    [18, 19], [19, 20], [0, 17]];
 
-    peerConnectionRef.current = pc;
+  const drawOverlay = (d: any) => {
+    const canvas = overlayRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+    canvas.width = video.clientWidth;
+    canvas.height = video.clientHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const W = canvas.width, H = canvas.height;
 
-    if (stream) {
-      stream.getTracks().forEach(track => {
-        pc.addTrack(track, stream);
+    if (d.task === 'sweep' && d.kpts) {
+      const kp = d.kpts as number[][];
+      const ok = (i: number) => kp[i][2] >= 0.3;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ff00ff';
+      for (const [a, b] of SWEEP_EDGES) {
+        if (ok(a) && ok(b)) {
+          ctx.beginPath(); ctx.moveTo(kp[a][0] * W, kp[a][1] * H); ctx.lineTo(kp[b][0] * W, kp[b][1] * H); ctx.stroke();
+        }
+      }
+      // pivot (wrist nearest grip, fallback grip) -> tip
+      if (ok(6) && ok(7)) {
+        const grip = kp[6], tip = kp[7];
+        const wr = [4, 5].filter(ok).map((i) => kp[i]);
+        const piv = wr.length
+          ? wr.reduce((a, b) => (Math.hypot(a[0] - grip[0], a[1] - grip[1]) < Math.hypot(b[0] - grip[0], b[1] - grip[1]) ? a : b))
+          : grip;
+        ctx.strokeStyle = '#00ff00';
+        ctx.beginPath(); ctx.moveTo(piv[0] * W, piv[1] * H); ctx.lineTo(tip[0] * W, tip[1] * H); ctx.stroke();
+      }
+      const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030'];
+      kp.forEach((p, i) => {
+        if (p[2] >= 0.3) { ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
       });
+    } else if (d.task === 'hand' && d.lm) {
+      const lm = d.lm as number[][];
+      ctx.strokeStyle = '#00dc78'; ctx.lineWidth = 2;
+      for (const [a, b] of HAND_EDGES) {
+        ctx.beginPath(); ctx.moveTo(lm[a][0] * W, lm[a][1] * H); ctx.lineTo(lm[b][0] * W, lm[b][1] * H); ctx.stroke();
+      }
+      ctx.strokeStyle = '#ff00ff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(lm[5][0] * W, lm[5][1] * H); ctx.lineTo(lm[17][0] * W, lm[17][1] * H); ctx.stroke();
+      ctx.fillStyle = '#ff3030';
+      lm.forEach((p) => { ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 3, 0, 7); ctx.fill(); });
     }
+  };
 
-    pc.onicecandidate = (event) => {
-      if (event.candidate && sessionId) {
-        sendIceCandidate(sessionId, event.candidate).catch((error) => {
-          console.error('Failed to send ICE candidate:', error);
-        });
-      }
-    };
+  const stopLiveStream = () => {
+    if (frameTimerRef.current !== null) {
+      window.clearInterval(frameTimerRef.current);
+      frameTimerRef.current = null;
+    }
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    inflightRef.current = false;
+    const ctx = overlayRef.current?.getContext('2d');
+    if (ctx && overlayRef.current) ctx.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
+  };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        speak('Stream connected');
-        addNotification({ type: 'success', message: 'Stream connected successfully' });
-      } else if (pc.connectionState === 'failed') {
-        speak('Stream connection failed');
-        addNotification({ type: 'error', message: 'Stream connection failed' });
-        setIsStreaming(false);
-        setIsAudioConnected(false);
-        setStreamStatus('not started');
-      } else if (pc.connectionState === 'disconnected') {
-        speak('Stream disconnected');
-        addNotification({ type: 'warning', message: 'Stream disconnected' });
-        setIsAudioConnected(false);
-      }
-    };
+  const connectLiveStream = async () => {
+    if (!sessionId) throw new Error('Session ID is missing');
+    let token = '';
+    try {
+      token = JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.token || '';
+    } catch { /* no token -> server closes with 4401 */ }
 
-    pc.ontrack = (event) => {
-      console.log('Remote track received:', event.track);
-      if (event.track.kind === 'audio' && audioRef.current) {
-        audioRef.current.srcObject = event.streams[0];
-        audioRef.current.play().catch((err) => {
-          console.warn('Audio play failed:', err);
-        });
-        setIsAudioConnected(true);
-        speak('Audio connection established');
-        addNotification({ type: 'success', message: 'Audio connection established' });
-      }
-    };
-
-    const offer = await pc.createOffer({
-      offerToReceiveAudio: true,
-      offerToReceiveVideo: false
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${proto}://${window.location.host}/api/sessions/${sessionId}/stream/ws?token=${encodeURIComponent(token)}`);
+    ws.binaryType = 'arraybuffer';
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve();
+      ws.onerror = () => reject(new Error('Live analysis connection failed'));
     });
-    await pc.setLocalDescription(offer);
+    wsRef.current = ws;
 
-    const response = await startWebRTCSession(sessionId, pc.localDescription);
-    
-    if (response.sdp) {
-      const answer = new RTCSessionDescription(response.sdp);
-      await pc.setRemoteDescription(answer);
-    }
+    ws.onmessage = (ev) => {
+      inflightRef.current = false;
+      try {
+        const d = JSON.parse(ev.data);
+        drawOverlay(d);
+        if (d.task === 'sweep') setLiveSignal(d.angle != null ? `cane angle ${d.angle > 0 ? '+' : ''}${d.angle}°` : 'no detection');
+        else setLiveSignal(d.roll != null ? `knuckle roll ${d.roll > 0 ? '+' : ''}${d.roll}°` : 'no hand detected');
+        if (d.events?.length) {
+          for (const e of d.events) {
+            speak(e.cue);
+            setLiveEvents((prev) => [{ t: e.t, kind: e.kind, cue: e.cue }, ...prev].slice(0, 8));
+          }
+        }
+      } catch { /* ignore malformed frame result */ }
+    };
+    ws.onclose = () => {
+      speak('Live analysis disconnected');
+      addNotification({ type: 'warning', message: 'Live analysis disconnected' });
+      setIsStreaming(false);
+      setStreamStatus('not started');
+    };
 
-    return pc;
+    // capture loop: send one ~480p JPEG at a time, wait for the result (backpressure)
+    const capture = document.createElement('canvas');
+    frameTimerRef.current = window.setInterval(() => {
+      const v = videoRef.current;
+      if (!v || v.readyState < 2 || inflightRef.current || ws.readyState !== WebSocket.OPEN) return;
+      const w = 480;
+      const h = Math.round((v.videoHeight / v.videoWidth) * w) || 360;
+      capture.width = w; capture.height = h;
+      capture.getContext('2d')?.drawImage(v, 0, 0, w, h);
+      capture.toBlob((blob) => {
+        if (blob && ws.readyState === WebSocket.OPEN) {
+          inflightRef.current = true;
+          blob.arrayBuffer().then((buf) => ws.send(buf));
+        }
+      }, 'image/jpeg', 0.7);
+    }, 120);
   };
 
   const handleStartStream = async () => {
@@ -227,7 +281,7 @@ export function LiveSessionPage() {
         }
       }
 
-      await createWebRTCConnection();
+      await connectLiveStream();
 
       const result = await startStream(sessionId);
       setStreamStatus(result.status || 'streaming');
@@ -242,11 +296,8 @@ export function LiveSessionPage() {
       setMessage(err.message || 'Unable to start stream');
       speak(err.message || 'Unable to start stream');
       addNotification({ type: 'error', message: err.message || 'Unable to start stream' });
-      
-      if (peerConnectionRef.current) {
-        peerConnectionRef.current.close();
-        peerConnectionRef.current = null;
-      }
+
+      stopLiveStream();
     } finally {
       setLoading(false);
     }
@@ -261,10 +312,7 @@ export function LiveSessionPage() {
 
     setLoading(true);
     try {
-      if (peerConnectionRef.current) {
-        peerConnectionRef.current.close();
-        peerConnectionRef.current = null;
-      }
+      stopLiveStream();
 
       if (audioRef.current) {
         audioRef.current.srcObject = null;
@@ -340,15 +388,24 @@ export function LiveSessionPage() {
               <div className="relative aspect-video bg-black rounded-[var(--radius-card)] overflow-hidden">
                 <audio ref={audioRef} autoPlay className="hidden" />
                 
-                <video 
-                  ref={videoRef} 
-                  autoPlay 
-                  muted 
-                  playsInline 
-                  className="w-full h-full object-cover" 
-                  aria-label="Camera preview" 
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover"
+                  aria-label="Camera preview"
                 />
-                
+
+                {/* CV keypoint overlay drawn from live WebSocket results */}
+                <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+
+                {isStreaming && liveSignal && (
+                  <div className="absolute bottom-4 left-4 bg-black/60 px-3 py-1.5 rounded-full">
+                    <span className="text-sm font-medium text-white tabular-nums">{liveSignal}</span>
+                  </div>
+                )}
+
                 {!isStreaming && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50">
                     <CameraIcon size={48} className="text-white/60 mb-3" />
@@ -441,9 +498,23 @@ export function LiveSessionPage() {
               <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">Audio-first Feedback</p>
               <h2 id="feedback-title" className="text-lg font-semibold text-[var(--color-text-primary)] mt-1">Live Spoken Cues</h2>
               <p className="text-sm text-[var(--color-text-secondary)] mt-2">
-                The current backend has not implemented feedback-events yet. These cards preserve the proposed page design and audio behaviour.
+                Cues below are generated in real time by the CV pipeline while you practise, and spoken aloud as they fire.
               </p>
             </div>
+
+            {liveEvents.length > 0 && (
+              <div className="flex flex-col gap-2" aria-live="polite">
+                {liveEvents.map((e, i) => (
+                  <div key={`${e.t}-${i}`} className="flex items-start gap-3 p-3 border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/5 rounded-[var(--radius-card)]">
+                    <Volume2 size={16} className="text-[var(--color-primary)] shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="block text-sm text-[var(--color-text-primary)]">{e.cue}</strong>
+                      <span className="text-xs text-[var(--color-text-muted)]">{e.kind} · {e.t.toFixed(1)}s</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-col gap-3">
               {feedback.map((item, index) => (

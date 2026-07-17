@@ -8,7 +8,7 @@ import { uploadVideo } from '../../lib/placeholderService';
 
 export function RecordUploadPage() {
   const navigate = useNavigate();
-  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, reset } = useUploadStore();
+  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setResult, reset } = useUploadStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
   const [error, setError] = useState('');
@@ -37,7 +37,10 @@ export function RecordUploadPage() {
     setStatus('uploading');
     setProgress(0);
     try {
-      await uploadVideo(selectedFile, (pct) => setProgress(pct));
+      const result = await uploadVideo(selectedFile, (pct) => setProgress(pct));
+      // Keep the CV analysis result + a local object URL so the review page can
+      // play the uploaded clip and overlay the real feedback events.
+      setResult(result?.events ?? [], URL.createObjectURL(selectedFile), result?.task_type ?? 'sweep');
       setStatus('success');
       speak('Upload completed');
       addNotification({ type: 'success', message: 'Upload completed' });

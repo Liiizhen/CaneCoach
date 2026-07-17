@@ -36,7 +36,7 @@ export function AnalysisPage() {
             <p className="text-sm text-[var(--color-text-secondary)] mt-1">Your session has been processed. View your detailed results below.</p>
           </div>
           <div className="flex flex-row gap-3 w-full">
-            <Button fullWidth onClick={() => navigate('/trainee/results/session-placeholder')} data-announce="View Analysis Results button">
+            <Button fullWidth onClick={() => navigate('/trainee/video-review/session-placeholder')} data-announce="View Analysis Results button">
               View Analysis Results
             </Button>
             <Button fullWidth variant="secondary" onClick={() => navigate('/trainee/record')} data-announce="Record Another button">
