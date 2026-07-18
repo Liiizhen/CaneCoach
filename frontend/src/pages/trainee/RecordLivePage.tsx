@@ -13,6 +13,7 @@ export function RecordLivePage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const streamRef = useRef<MediaStream | null>(null);
 
   const { isRecording, duration, startRecording, stopRecording, tick, setVideoBlob, reset } = useRecordingStore();
   const { addNotification } = useNotificationStore();
@@ -30,7 +31,9 @@ export function RecordLivePage() {
     speak('Record page');
     initCamera();
     return () => {
-      stream?.getTracks().forEach((t) => t.stop());
+      // release the camera via ref — the state var here is a stale closure
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
@@ -58,6 +61,7 @@ export function RecordLivePage() {
         audio: true
       });
 
+      streamRef.current = s;
       setStream(s);
       setCameraError(false);
       if (videoRef.current) {

@@ -12,6 +12,7 @@ export function LiveSessionPage() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameTimerRef = useRef<number | null>(null);
@@ -50,16 +51,26 @@ export function LiveSessionPage() {
     document.title = 'Live Session - DONUT';
     speak('Live session page');
     loadSession();
-    initCamera();
+    // Camera is only opened while streaming (privacy): started in
+    // handleStartStream, released in stopCamera on stop/disconnect/unmount.
 
     return () => {
       stopLiveStream();
       if (audioRef.current) {
         audioRef.current.srcObject = null;
       }
-      stream?.getTracks().forEach((t) => t.stop());
+      stopCamera();      // via ref — state here is a stale closure
     };
   }, [sessionId]);
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setStream(null);
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  };
 
   const loadSession = async () => {
     try {
@@ -99,11 +110,13 @@ export function LiveSessionPage() {
         audio: true
       });
 
+      streamRef.current = s;
       setStream(s);
       setCameraError(false);
       if (videoRef.current) {
         videoRef.current.srcObject = s;
       }
+      return s;
     } catch (err: any) {
       console.error('Camera error details:', err);
       console.error('Error name:', err.name);
@@ -125,6 +138,7 @@ export function LiveSessionPage() {
         message: errorMessage
       });
     }
+    return null;
   };
 
   const toggleMicrophone = useCallback(() => {
@@ -251,6 +265,7 @@ export function LiveSessionPage() {
       addNotification({ type: 'warning', message: 'Live analysis disconnected' });
       setIsStreaming(false);
       setStreamStatus('not started');
+      stopCamera();          // camera must not stay on when not streaming
     };
 
     // capture loop: send one ~480p JPEG at a time, wait for the result (backpressure)
@@ -280,9 +295,10 @@ export function LiveSessionPage() {
 
     setLoading(true);
     try {
-      if (!stream) {
-        await initCamera();
-        if (!stream) {
+      // camera opens ONLY here (and closes on stop/disconnect/unmount)
+      if (!streamRef.current) {
+        const s = await initCamera();
+        if (!s) {
           throw new Error('Camera not available');
         }
       }
@@ -304,6 +320,7 @@ export function LiveSessionPage() {
       addNotification({ type: 'error', message: err.message || 'Unable to start stream' });
 
       stopLiveStream();
+      stopCamera();
     } finally {
       setLoading(false);
     }
@@ -324,13 +341,7 @@ export function LiveSessionPage() {
         audioRef.current.srcObject = null;
       }
 
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        setStream(null);
-        if (videoRef.current) {
-          videoRef.current.srcObject = null;
-        }
-      }
+      stopCamera();
 
       const result = await stopStream(sessionId);
       setSession(result);
@@ -416,7 +427,7 @@ export function LiveSessionPage() {
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50">
                     <CameraIcon size={48} className="text-white/60 mb-3" />
                     <p className="text-white text-sm px-4 text-center">
-                      Camera ready. Click "Start Stream" to begin.
+                      Camera is off. Click "Start Stream" to turn it on and begin.
                     </p>
                   </div>
                 )}
