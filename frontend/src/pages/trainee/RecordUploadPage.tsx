@@ -12,6 +12,7 @@ export function RecordUploadPage() {
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
   const [error, setError] = useState('');
+  const [taskType, setTaskType] = useState('sweep');
 
   useEffect(() => {
     document.title = 'Upload Video - DONUT';
@@ -37,7 +38,7 @@ export function RecordUploadPage() {
     setStatus('uploading');
     setProgress(0);
     try {
-      const result = await uploadVideo(selectedFile, (pct) => setProgress(pct));
+      const result = await uploadVideo(selectedFile, taskType, (pct) => setProgress(pct));
       // Keep the CV analysis result + a local object URL so the review page can
       // play the uploaded clip and overlay the real feedback events.
       setResult(result?.events ?? [], URL.createObjectURL(selectedFile), result?.task_type ?? 'sweep');
@@ -60,6 +61,15 @@ export function RecordUploadPage() {
       </div>
       <Card padding="lg">
         <FileUpload onFileSelect={handleFileSelect} progress={progress} selectedFile={selectedFile} error={error} />
+        <div className="mt-4 flex items-center gap-4">
+          <span className="text-sm text-[var(--color-text-secondary)]">Practice type:</span>
+          {[['sweep', 'Sweep (full body)'], ['hand', 'Hand Roll (close-up)']].map(([v, label]) => (
+            <label key={v} className="flex items-center gap-2 text-sm text-[var(--color-text-primary)] cursor-pointer">
+              <input type="radio" name="taskType" value={v} checked={taskType === v} onChange={() => setTaskType(v)} />
+              {label}
+            </label>
+          ))}
+        </div>
       </Card>
       <div className="flex gap-3">
         <Button fullWidth onClick={handleUpload} disabled={!selectedFile || status === 'uploading'} loading={status === 'uploading'} data-announce="Upload and Analyze button">

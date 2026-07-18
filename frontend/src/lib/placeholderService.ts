@@ -92,9 +92,10 @@ export async function createSession(data: { task_type: string }) {
   }
 }
 
-export async function uploadVideo(file: File, onProgress?: (pct: number) => void) {
+export async function uploadVideo(file: File, taskType: string = 'sweep', onProgress?: (pct: number) => void) {
   const formData = new FormData();
   formData.append('video', file);
+  formData.append('task_type', taskType);
   try {
     const response = await api.post('/upload/video', formData, {
       // Override the client's default application/json so the browser sets a

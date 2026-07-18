@@ -177,9 +177,15 @@ export function LiveSessionPage() {
         ctx.strokeStyle = '#00ff00';
         ctx.beginPath(); ctx.moveTo(piv[0] * W, piv[1] * H); ctx.lineTo(tip[0] * W, tip[1] * H); ctx.stroke();
       }
-      const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030'];
+      // 12-kpt schema: 0-3 torso, 4-5 wrists, 6 grip, 7 tip, 8-9 elbows, 10-11 shoulder edges
+      const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030',
+                    '#ff00ff', '#ff00ff', '#00ff00', '#00ff00'];
+      if (kp.length > 11 && kp[10][2] >= 0.3 && kp[11][2] >= 0.3) {
+        ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(kp[10][0] * W, kp[10][1] * H); ctx.lineTo(kp[11][0] * W, kp[11][1] * H); ctx.stroke();
+      }
       kp.forEach((p, i) => {
-        if (p[2] >= 0.3) { ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
+        if (p[2] >= 0.3) { ctx.fillStyle = cols[i] ?? '#ffffff'; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
       });
     } else if (d.task === 'hand' && d.lm) {
       const lm = d.lm as number[][];

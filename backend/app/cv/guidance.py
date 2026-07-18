@@ -17,16 +17,25 @@ import numpy as np
 CONFIG = {
     # ---- FAR: sweep width = body-frame cane-angle swing per half-sweep (deg).
     # Perspective-robust (angle on the rigid cane), unlike shoulder-pixel width.
-    # Bands calibrated to Nelson's deliberate sweep.mp4 (good-technique proxy):
-    # swing p10-p90 = 54-70deg, dur 0.87-1.30s. Pending real O&M calibration.
-    "ANG_LO": 45.0,        # swing below => arc too narrow, feet exposed -> "wider"
-    "ANG_HI": 80.0,        # swing above => arc too wide -> "narrower"
+    # Bands calibrated to the O&M client's labelled clips (2026-07):
+    # good swing p50 32-52deg | "too narrow" clips 19-23 | "too wide" clips 68-83.
+    "ANG_LO": 27.0,        # swing below => arc too narrow, feet exposed -> "wider"
+    "ANG_HI": 60.0,        # swing above => arc too wide -> "narrower"
     "ANG_DB": 8.0,         # reversal deadband (deg) to ignore jitter
     "T_FAST": 0.6,         # half-sweep faster than this => coverage gaps -> "slow down"
     "T_SLOW": 1.6,         # half-sweep slower than this => too slow -> "a bit faster"
-    "DRIFT_DEG": 20.0,     # |mean turning-point angle| above => arc off body-centre -> "centre it"
-    # ---- NEAR: roll per-cycle amplitude (deg) ----
-    "R_LO": 20.0, "R_HI": 120.0, "ROLL_DB": 12.0,
+    "T_MIN": 0.25,         # half-sweeps shorter than this are detector jitter, not motion
+    "DRIFT_DEG": 12.0,     # |mean turning-point angle| above => arc off-centre (calibrated:
+                           # good +-8 max, asymmetric-fault clips +-17..21)
+    # hand-midline: grip lateral offset from hip midline, normalized by shoulder-EDGE
+    # width. Calibrated on client labels: good ~0.01, hand-off-midline clip ~0.40
+    # (asymmetric-arc clip sits at ~0.29 -> margin is thin, one clip per class).
+    "HAND_OFF": 0.34,
+    # ---- NEAR: roll per-cycle amplitude (deg). Per the O&M client, wrist ROLLING
+    # is a FAULT (correct technique = lateral wrist movement): cue "Do not roll
+    # wrist" when roll amplitude exceeds R_BAD. (Earlier "roll more" cue was a
+    # wrong assumption and is removed.) R_BAD pending close-up calibration.
+    "R_BAD": 45.0, "ROLL_DB": 12.0,
     "ROLL_JUMP": 90.0,     # per-frame roll jump above this => palm-normal sign flip, drop it
     "GAP_RESET": 0.3,      # detection gap (s) above this => reset rhythm (don't span dropouts)
     "RHYTHM_CV": 0.35,     # period coeff-of-variation above this => "keep a steady rhythm"
@@ -73,10 +82,13 @@ class Reversal:
         if x is None: return None
         if self.ext is None: self.ext = x; self.ext_t = t; return None
         if self.dir == 0:
-            if x > self.ext + self.db: self.dir = 1
-            elif x < self.ext - self.db: self.dir = -1
-            if (self.dir >= 0 and x > self.ext) or (self.dir <= 0 and x < self.ext):
-                self.ext = x; self.ext_t = t
+            # Bootstrap: anchor stays FIXED until x drifts > db away from it.
+            # (Tracking x here would compare against the previous frame and
+            # deadlock on smooth signals — nothing moves 8 deg in one frame.)
+            if x > self.ext + self.db:
+                self.dir = 1; self.ext = x; self.ext_t = t
+            elif x < self.ext - self.db:
+                self.dir = -1; self.ext = x; self.ext_t = t
             return None
         if self.dir > 0:
             if x > self.ext: self.ext = x; self.ext_t = t
@@ -105,16 +117,22 @@ class FarGuidance:
     def __init__(self, cfg=CONFIG):
         self.c = cfg
         self.ang = EMA(0.5)
+        self.goff = EMA(0.3)   # grip-midline offset, smoothed harder (posture, not motion)
         self.sweep = Reversal(cfg["ANG_DB"])
         self.db = _Debounce(cfg["COOLDOWN"])
         self.peaks = []        # recent signed turning-point angles -> centre/drift
 
-    def update(self, t, body_angle=None, conf=1.0):
+    def update(self, t, body_angle=None, grip_off=None, conf=1.0):
         c = self.c; out = []
+        # hand-midline posture check (independent of sweep cycling)
+        if grip_off is not None and not np.isnan(grip_off):
+            g = self.goff(grip_off)
+            if g is not None and abs(g) > c["HAND_OFF"]:
+                out.append(self.db.fire(t, "hand", "move your hand to the midline", g, conf))
         if body_angle is None or np.isnan(body_angle):
-            return out
+            return [e for e in out if e]
         hc = self.sweep.update(t, self.ang(body_angle))
-        if hc:
+        if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
             amp = hc["amp"]; dur = hc["dur"]
             if amp < c["ANG_LO"]:
                 out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
@@ -159,10 +177,8 @@ class NearGuidance:
         hc = self.cyc.update(t, self.roll(self.uw(raw)))
         if hc:
             amp = hc["amp"]; dur = hc["dur"]
-            if amp < c["R_LO"]:
-                out.append(self.db.fire(t, "roll", "roll the grip more", amp, conf))
-            elif amp > c["R_HI"]:
-                out.append(self.db.fire(t, "roll", "too much roll", amp, conf))
+            if amp > c["R_BAD"]:
+                out.append(self.db.fire(t, "roll", "do not roll your wrist", amp, conf))
             # rhythm: coefficient of variation of recent half-cycle periods
             self.periods.append(dur); self.periods = self.periods[-6:]
             if len(self.periods) >= 4:
