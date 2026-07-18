@@ -96,7 +96,7 @@ export function RecordLivePage() {
       const blob = new Blob(chunksRef.current, { type: 'video/webm' });
       setVideoBlob(blob);
       setIsUploading(true);
-      await uploadVideo(new File([blob], 'recording.webm', { type: 'video/webm' }), (pct) => setUploadProgress(pct));
+      await uploadVideo(new File([blob], 'recording.webm', { type: 'video/webm' }), 'sweep', (pct) => setUploadProgress(pct));
       setIsUploading(false);
       speak('Recording stopped');
       addNotification({ type: 'success', message: 'Upload completed' });
