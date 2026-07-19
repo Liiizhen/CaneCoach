@@ -12,6 +12,7 @@ export function LiveSessionPage() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameTimerRef = useRef<number | null>(null);
@@ -50,16 +51,26 @@ export function LiveSessionPage() {
     document.title = 'Live Session - DONUT';
     speak('Live session page');
     loadSession();
-    initCamera();
+    // Camera is only opened while streaming (privacy): started in
+    // handleStartStream, released in stopCamera on stop/disconnect/unmount.
 
     return () => {
       stopLiveStream();
       if (audioRef.current) {
         audioRef.current.srcObject = null;
       }
-      stream?.getTracks().forEach((t) => t.stop());
+      stopCamera();      // via ref — state here is a stale closure
     };
   }, [sessionId]);
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setStream(null);
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  };
 
   const loadSession = async () => {
     try {
@@ -99,11 +110,13 @@ export function LiveSessionPage() {
         audio: true
       });
 
+      streamRef.current = s;
       setStream(s);
       setCameraError(false);
       if (videoRef.current) {
         videoRef.current.srcObject = s;
       }
+      return s;
     } catch (err: any) {
       console.error('Camera error details:', err);
       console.error('Error name:', err.name);
@@ -125,6 +138,7 @@ export function LiveSessionPage() {
         message: errorMessage
       });
     }
+    return null;
   };
 
   const toggleMicrophone = useCallback(() => {
@@ -177,9 +191,15 @@ export function LiveSessionPage() {
         ctx.strokeStyle = '#00ff00';
         ctx.beginPath(); ctx.moveTo(piv[0] * W, piv[1] * H); ctx.lineTo(tip[0] * W, tip[1] * H); ctx.stroke();
       }
-      const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030'];
+      // 12-kpt schema: 0-3 torso, 4-5 wrists, 6 grip, 7 tip, 8-9 elbows, 10-11 shoulder edges
+      const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030',
+                    '#ff00ff', '#ff00ff', '#00ff00', '#00ff00'];
+      if (kp.length > 11 && kp[10][2] >= 0.3 && kp[11][2] >= 0.3) {
+        ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(kp[10][0] * W, kp[10][1] * H); ctx.lineTo(kp[11][0] * W, kp[11][1] * H); ctx.stroke();
+      }
       kp.forEach((p, i) => {
-        if (p[2] >= 0.3) { ctx.fillStyle = cols[i]; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
+        if (p[2] >= 0.3) { ctx.fillStyle = cols[i] ?? '#ffffff'; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
       });
     } else if (d.task === 'hand' && d.lm) {
       const lm = d.lm as number[][];
@@ -245,6 +265,7 @@ export function LiveSessionPage() {
       addNotification({ type: 'warning', message: 'Live analysis disconnected' });
       setIsStreaming(false);
       setStreamStatus('not started');
+      stopCamera();          // camera must not stay on when not streaming
     };
 
     // capture loop: send one ~480p JPEG at a time, wait for the result (backpressure)
@@ -274,9 +295,10 @@ export function LiveSessionPage() {
 
     setLoading(true);
     try {
-      if (!stream) {
-        await initCamera();
-        if (!stream) {
+      // camera opens ONLY here (and closes on stop/disconnect/unmount)
+      if (!streamRef.current) {
+        const s = await initCamera();
+        if (!s) {
           throw new Error('Camera not available');
         }
       }
@@ -298,6 +320,7 @@ export function LiveSessionPage() {
       addNotification({ type: 'error', message: err.message || 'Unable to start stream' });
 
       stopLiveStream();
+      stopCamera();
     } finally {
       setLoading(false);
     }
@@ -318,13 +341,7 @@ export function LiveSessionPage() {
         audioRef.current.srcObject = null;
       }
 
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        setStream(null);
-        if (videoRef.current) {
-          videoRef.current.srcObject = null;
-        }
-      }
+      stopCamera();
 
       const result = await stopStream(sessionId);
       setSession(result);
@@ -410,7 +427,7 @@ export function LiveSessionPage() {
                   <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/50">
                     <CameraIcon size={48} className="text-white/60 mb-3" />
                     <p className="text-white text-sm px-4 text-center">
-                      Camera ready. Click "Start Stream" to begin.
+                      Camera is off. Click "Start Stream" to turn it on and begin.
                     </p>
                   </div>
                 )}

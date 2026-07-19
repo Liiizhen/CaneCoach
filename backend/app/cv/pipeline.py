@@ -20,9 +20,14 @@ import onnxruntime as ort
 from .guidance import FarGuidance, NearGuidance
 
 MODELS = Path(__file__).parent / "models"
-STUDENT = str(MODELS / "cane_body_student.onnx")
+STUDENT = str(MODELS / "cane_body_student.onnx")   # v2: 12 kpts (+elbows, +shoulder edges)
+HAND21 = str(MODELS / "hand21.onnx")               # crop-level 21-kpt hand (roll analysis)
 HAND_TASK = str(MODELS / "hand_landmarker.task")
 SIZE, CONF, VIS = 640, 0.25, 0.3
+HSIZE = 448                                        # hand21 input size
+# far-view wrist-rolling: knuckle-angle std inside a window (calibrated:
+# good clips <=23deg, rolling clip 128deg)
+ROLL_WIN, ROLL_STD = 3.0, 60.0
 
 
 @dataclass
@@ -70,29 +75,110 @@ def _letterbox(frame):
     return blob.transpose(2, 0, 1)[None], scale, dx, dy
 
 
-def _decode(out, scale, dx, dy):
-    """ONNX (1,29,nA) -> best-conf 8 kpts in original-frame pixels, or None."""
+def _decode(out, scale, dx, dy, nk=12):
+    """ONNX (1, 5+3*nk, nA) -> best-conf nk kpts in original-frame pixels, or None."""
     o = out[0]
-    nA = o.shape[1]
     conf = o[4]
     best = int(conf.argmax())
     if conf[best] < CONF:
         return None
-    kp = np.empty((8, 3), np.float32)
-    for k in range(8):
+    kp = np.empty((nk, 3), np.float32)
+    for k in range(nk):
         kp[k, 0] = (o[5 + 3 * k, best] - dx) / scale
         kp[k, 1] = (o[6 + 3 * k, best] - dy) / scale
         kp[k, 2] = o[7 + 3 * k, best]
     return kp
 
 
+def _geometry(kp):
+    """12-kpt array -> (body_angle, grip_off) or (nan, nan).
+
+    Torso axis falls back to the hip-line perpendicular when shoulders are out
+    of frame (the client films close — shoulders are often cut off). grip_off is
+    the grip's lateral offset from the hip midline, normalized by the shoulder
+    EDGE width (kpts 10/11), hip width as fallback.
+    """
+    ok = lambda i: kp[i, 2] >= VIS
+    if not (ok(2) and ok(3) and ok(6) and ok(7)):
+        return np.nan, np.nan
+    hip_mid = (kp[2, :2] + kp[3, :2]) / 2
+    grip, tip = kp[6, :2], kp[7, :2]
+    if ok(0) and ok(1):
+        down = hip_mid - (kp[0, :2] + kp[1, :2]) / 2
+    else:
+        hl = kp[3, :2] - kp[2, :2]
+        down = np.array([-hl[1], hl[0]])
+        if down[1] < 0:
+            down = -down
+    n = np.linalg.norm(down)
+    if n < 1e-3:
+        return np.nan, np.nan
+    down /= n
+    right = np.array([-down[1], down[0]])
+    if right[0] < 0:
+        right = -right
+    wr = [kp[i, :2] for i in (4, 5) if ok(i)]
+    piv = min(wr, key=lambda w: np.linalg.norm(w - grip)) if wr else grip
+    cv_ = tip - piv
+    nc = np.linalg.norm(cv_)
+    if nc < 1e-3:
+        return np.nan, np.nan
+    cv_ /= nc
+    angle = float(np.degrees(np.arctan2(down[0] * cv_[1] - down[1] * cv_[0], down @ cv_)))
+    if ok(10) and ok(11):
+        norm = float(np.linalg.norm(kp[11, :2] - kp[10, :2]))
+    else:
+        norm = float(np.linalg.norm(kp[3, :2] - kp[2, :2])) * 1.3
+    grip_off = float(np.dot(grip - hip_mid, right) / max(norm, 1e-3))
+    return angle, grip_off
+
+
+_hand21_sess = None
+
+
+def _get_hand21():
+    global _hand21_sess
+    if _hand21_sess is None:
+        _hand21_sess = ort.InferenceSession(HAND21, providers=["CPUExecutionProvider"])
+    return _hand21_sess
+
+
+def _knuckle_angle(frame, kp):
+    """Adaptive grip window -> hand21 -> knuckle-line angle (deg) or None."""
+    if kp[6, 2] < VIS:
+        return None
+    H, W = frame.shape[:2]
+    grip = kp[6, :2]
+    edgew = np.linalg.norm(kp[11, :2] - kp[10, :2]) if kp[10, 2] >= VIS and kp[11, 2] >= VIS else 300.0
+    side = int(np.clip(1.5 * edgew, 180, min(W, H)))
+    x0, y0 = max(int(grip[0] - side / 2), 0), max(int(grip[1] - side / 2), 0)
+    crop = frame[y0:min(y0 + side, H), x0:min(x0 + side, W)]
+    if crop.size == 0:
+        return None
+    h, w = crop.shape[:2]
+    scale = min(HSIZE / w, HSIZE / h)
+    nw, nh = round(w * scale), round(h * scale)
+    canvas = np.full((HSIZE, HSIZE, 3), 114, np.uint8)
+    canvas[:nh, :nw] = cv2.resize(crop, (nw, nh))
+    blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    sess = _get_hand21()
+    out = sess.run(None, {sess.get_inputs()[0].name: blob.transpose(2, 0, 1)[None]})[0]
+    hk = _decode(out, scale, 0, 0, nk=21)
+    if hk is None:
+        return None
+    v = hk[17, :2] - hk[5, :2]
+    return float(np.degrees(np.arctan2(v[1], v[0])))
+
+
 def _sweep_events(video_path):
+    """Comprehensive far-view analysis: sweep guidance + wrist-rolling post-pass."""
     sess = _get_student()
     in_name = sess.get_inputs()[0].name
     guide = FarGuidance()
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
     events, fi = [], -1
+    knuckles = []                        # (t, knuckle_deg) for the rolling check
     while True:
         ok, f = cap.read()
         if not ok:
@@ -101,19 +187,36 @@ def _sweep_events(video_path):
         t = fi / fps
         blob, scale, dx, dy = _letterbox(f)
         kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
-        body_angle = np.nan
-        if kp is not None and all(kp[k, 2] >= VIS for k in (0, 1, 2, 3, 6, 7)):
-            sh = (kp[0, :2] + kp[1, :2]) / 2
-            hip = (kp[2, :2] + kp[3, :2]) / 2
-            grip, tip = kp[6, :2], kp[7, :2]
-            wr = [kp[k, :2] for k in (4, 5) if kp[k, 2] >= VIS]
-            piv = min(wr, key=lambda w: np.linalg.norm(w - grip)) if wr else grip
-            d = hip - sh; d /= np.linalg.norm(d) + 1e-6
-            cv = tip - piv; cv /= np.linalg.norm(cv) + 1e-6
-            body_angle = float(np.degrees(np.arctan2(d[0] * cv[1] - d[1] * cv[0], d @ cv)))
-        for e in guide.update(t, body_angle=body_angle):
+        body_angle = grip_off = np.nan
+        if kp is not None:
+            body_angle, grip_off = _geometry(kp)
+            if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
+                ka = _knuckle_angle(f, kp)
+                if ka is not None:
+                    knuckles.append((t, ka))
+        for e in guide.update(t, body_angle=body_angle, grip_off=grip_off):
             events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
     cap.release()
+
+    # rolling post-pass: windows where the knuckle line oscillates far beyond
+    # normal lateral wrist movement -> "do not roll" + suppress misleading cues
+    roll_windows = []
+    t0 = 0.0
+    t_end = knuckles[-1][0] if knuckles else 0.0
+    while t0 + ROLL_WIN <= t_end:
+        w = [a for (tt, a) in knuckles if t0 <= tt < t0 + ROLL_WIN]
+        if len(w) >= 8 and float(np.std(w)) > ROLL_STD:
+            if roll_windows and t0 <= roll_windows[-1][1]:
+                roll_windows[-1] = (roll_windows[-1][0], t0 + ROLL_WIN)
+            else:
+                roll_windows.append((t0, t0 + ROLL_WIN))
+        t0 += 1.0
+    if roll_windows:
+        def in_roll(ms):
+            return any(a <= ms / 1000 <= b for a, b in roll_windows)
+        events = [e for e in events if not (e.kind in ("width", "hand", "drift") and in_roll(e.t_ms))]
+        for a, b in roll_windows:
+            events.append(FeedbackEvent("roll", "do not roll your wrist", round(b - a, 1), 0.9, int(a * 1000)))
     return events
 
 
@@ -165,23 +268,16 @@ def new_hand_landmarker():
 
 
 def sweep_live_frame(frame, t: float, guide) -> dict:
-    """One sweep frame -> normalized 8 kpts + body angle + events."""
+    """One sweep frame -> normalized 12 kpts + body angle + events."""
     sess = _get_student()
     in_name = sess.get_inputs()[0].name
     H, W = frame.shape[:2]
     blob, scale, dx, dy = _letterbox(frame)
     kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
-    body_angle = np.nan
-    if kp is not None and all(kp[k, 2] >= VIS for k in (0, 1, 2, 3, 6, 7)):
-        sh = (kp[0, :2] + kp[1, :2]) / 2
-        hip = (kp[2, :2] + kp[3, :2]) / 2
-        grip, tip = kp[6, :2], kp[7, :2]
-        wr = [kp[k, :2] for k in (4, 5) if kp[k, 2] >= VIS]
-        piv = min(wr, key=lambda w: np.linalg.norm(w - grip)) if wr else grip
-        d = hip - sh; d /= np.linalg.norm(d) + 1e-6
-        cv = tip - piv; cv /= np.linalg.norm(cv) + 1e-6
-        body_angle = float(np.degrees(np.arctan2(d[0] * cv[1] - d[1] * cv[0], d @ cv)))
-    events = guide.update(t, body_angle=body_angle)
+    body_angle = grip_off = np.nan
+    if kp is not None:
+        body_angle, grip_off = _geometry(kp)
+    events = guide.update(t, body_angle=body_angle, grip_off=grip_off)
     out_kp = None
     if kp is not None:
         out_kp = [[round(float(x) / W, 4), round(float(y) / H, 4), round(float(c), 2)]
