@@ -12,14 +12,13 @@ import { SessionsListPage } from './pages/trainee/SessionsListPage';
 import { RecordPage } from './pages/trainee/RecordPage';
 import { RecordLivePage } from './pages/trainee/RecordLivePage';
 import { RecordUploadPage } from './pages/trainee/RecordUploadPage';
-import { ProgressPage } from './pages/trainee/ProgressPage';
 import { ResultsPage } from './pages/trainee/ResultsPage';
 import { AnalysisPage } from './pages/trainee/AnalysisPage';
 import { VideoReviewPage } from './pages/trainee/VideoReviewPage';
 import { SupervisorDashboardPage } from './pages/supervisor/DashboardPage';
 import { ReviewPage } from './pages/supervisor/ReviewPage';
 import { SupervisorProgressPage } from './pages/supervisor/ProgressPage';
-import { TraineeProgressDetailPage } from './pages/supervisor/TraineeProgressDetailPage';
+import { TraineeDetailPage } from './pages/supervisor/TraineeDetailPage';
 import { ReviewsPage } from './pages/supervisor/ReviewsPage';
 import { TraineesPage } from './pages/supervisor/TraineesPage';
 import { NotFoundPage } from './pages/public/NotFoundPage';
@@ -45,7 +44,6 @@ function AppContent() {
         <Route path="record/upload" element={<RecordUploadPage />} />
         <Route path="analysis" element={<AnalysisPage />} />
         <Route path="video-review/:sessionId" element={<VideoReviewPage />} />
-        <Route path="progress" element={<ProgressPage />} />
         <Route path="results/:sessionId" element={<ResultsPage />} />
       </Route>
       <Route path="/supervisor" element={<ProtectedRoute allowedRoles={['supervisor']}><SupervisorLayout /></ProtectedRoute>}>
@@ -55,7 +53,7 @@ function AppContent() {
         <Route path="progress" element={<SupervisorProgressPage />} />
         <Route path="reviews" element={<ReviewsPage />} />
         <Route path="trainees" element={<TraineesPage />} />
-        <Route path="trainee-progress/:traineeName" element={<TraineeProgressDetailPage />} />
+        <Route path="trainee/:traineeName" element={<TraineeDetailPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

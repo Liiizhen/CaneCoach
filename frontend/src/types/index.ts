@@ -87,35 +87,45 @@ export interface StatCardData {
 
 export interface ProgressData {
   date: string;
-  form: number;
-  rangeOfMotion: number;
-  symmetry: number;
-  tempo?: number;
-  stability?: number;
+  speed: number;
+  width: number;
+  drift: number;
+  rhythm: number;
 }
 
 export interface SessionLogEntry {
   id: string;
   date: string;
-  exercise: string;
-  name: string;
-  formScore: number;
-  rangeScore: number;
-  symmetryScore: number;
+  sessionName: string;
+  taskType: 'sweep' | 'hand';
+  speedScore: number;
+  widthScore: number;
+  driftScore: number;
+  rhythmScore: number;
   totalScore: number;
   status: 'pending' | 'reviewed';
   coachName?: string;
 }
 
-export interface TraineeProgress {
+export interface TraineeDetail {
   totalSessions: number;
-  avgFormScore: number;
+  avgScore: number;
   bestSession: number;
-  monthlyImprovement: number;
+  weeklyStreak: number;
   scoreTrends: ProgressData[];
-  byExerciseType: { name: string; score: number; sessions: number }[];
+  byTaskType: { name: string; score: number; sessions: number }[];
   sessionLog: SessionLogEntry[];
   allMetrics: ProgressData[];
+}
+
+export interface VideoAnalysisRecord {
+  id: string;
+  date: string;
+  sessionName: string;
+  taskType: 'sweep' | 'hand';
+  status: 'pending' | 'reviewed';
+  coachName?: string;
+  videoUrl?: string;
 }
 
 export interface TraineeSummary {

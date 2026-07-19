@@ -8,15 +8,15 @@ import { uploadVideo } from '../../lib/placeholderService';
 
 export function RecordUploadPage() {
   const navigate = useNavigate();
-  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setResult, reset } = useUploadStore();
+  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setFile, setResult } = useUploadStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
   const [error, setError] = useState('');
+  const [taskType, setTaskType] = useState<string>('sweep');
 
   useEffect(() => {
     document.title = 'Upload Video - DONUT';
     speak('Upload Video page');
-    return () => reset();
   }, []);
 
   const handleFileSelect = (file: File) => {
@@ -30,22 +30,40 @@ export function RecordUploadPage() {
       return;
     }
     setSelectedFile(file);
+    setFile(file);
   };
 
   const handleUpload = async () => {
     if (!selectedFile) return;
     setStatus('uploading');
     setProgress(0);
+    setFile(null);
+    let analysisTimer: ReturnType<typeof setInterval> | null = null;
     try {
-      const result = await uploadVideo(selectedFile, (pct) => setProgress(pct));
-      // Keep the CV analysis result + a local object URL so the review page can
-      // play the uploaded clip and overlay the real feedback events.
-      setResult(result?.events ?? [], URL.createObjectURL(selectedFile), result?.task_type ?? 'sweep');
+      const result = await uploadVideo(selectedFile, (pct) => {
+        setProgress(pct);
+        if (pct >= 100 && !analysisTimer) {
+          setStatus('analyzing');
+          setProgress(0);
+          const startTime = Date.now();
+          analysisTimer = setInterval(() => {
+            const elapsed = Date.now() - startTime;
+            const simPct = Math.min(95, Math.round((elapsed / 60000) * 95));
+            setProgress(simPct);
+          }, 500);
+        }
+      }, taskType);
+      if (analysisTimer) clearInterval(analysisTimer);
+      setProgress(100);
+      const videoUrl = result.video_url ?? URL.createObjectURL(selectedFile);
+      setResult(result.events, videoUrl, result.task_type);
+      setFile(selectedFile);
       setStatus('success');
       speak('Upload completed');
       addNotification({ type: 'success', message: 'Upload completed' });
       navigate('/trainee/analysis');
     } catch {
+      if (analysisTimer) clearInterval(analysisTimer);
       setStatus('error');
       speak('Upload failed. Please try again.');
       addNotification({ type: 'error', message: 'Upload failed. Please try again.' });
@@ -53,17 +71,36 @@ export function RecordUploadPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto flex flex-col gap-6">
+    <div className="max-w-7xl mx-auto flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Upload Video</h1>
         <p className="text-sm text-[var(--color-text-secondary)] mt-1">Upload a pre-recorded training video for AI analysis</p>
       </div>
       <Card padding="lg">
+        <p className="text-sm font-medium text-[var(--color-text-primary)] mb-3">Analysis Type</p>
+        <div className="flex gap-4">
+          <label className={`flex-1 flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${taskType === 'sweep' ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10' : 'border-[var(--color-border)] hover:border-[var(--color-text-secondary)]'}`}>
+            <input type="radio" name="taskType" value="sweep" checked={taskType === 'sweep'} onChange={() => setTaskType('sweep')} className="accent-[var(--color-accent)]" />
+            <div>
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">Sweep</p>
+              <p className="text-xs text-[var(--color-text-secondary)]">Full-body cane swing analysis</p>
+            </div>
+          </label>
+          <label className={`flex-1 flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${taskType === 'hand' ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10' : 'border-[var(--color-border)] hover:border-[var(--color-text-secondary)]'}`}>
+            <input type="radio" name="taskType" value="hand" checked={taskType === 'hand'} onChange={() => setTaskType('hand')} className="accent-[var(--color-accent)]" />
+            <div>
+              <p className="text-sm font-medium text-[var(--color-text-primary)]">Hand</p>
+              <p className="text-xs text-[var(--color-text-secondary)]">Grip and roll analysis</p>
+            </div>
+          </label>
+        </div>
+      </Card>
+      <Card padding="lg">
         <FileUpload onFileSelect={handleFileSelect} progress={progress} selectedFile={selectedFile} error={error} />
       </Card>
       <div className="flex gap-3">
-        <Button fullWidth onClick={handleUpload} disabled={!selectedFile || status === 'uploading'} loading={status === 'uploading'} data-announce="Upload and Analyze button">
-          {status === 'uploading' ? 'Uploading...' : 'Upload and Analyze'}
+        <Button fullWidth onClick={handleUpload} disabled={!selectedFile || status === 'uploading' || status === 'analyzing'} loading={status === 'uploading' || status === 'analyzing'} data-announce="Upload and Analyze button">
+          {status === 'uploading' ? 'Uploading...' : status === 'analyzing' ? 'Analyzing...' : 'Upload and Analyze'}
         </Button>
         <Button variant="secondary" fullWidth onClick={() => navigate('/trainee/record')} data-announce="Back button, Return to recording options">Back</Button>
       </div>

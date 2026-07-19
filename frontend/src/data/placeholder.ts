@@ -1,4 +1,4 @@
-import type { AnalysisResult, Session, TraineeProgress, SupervisorStats, ReviewListItem, TraineeSummary } from '../types';
+import type { AnalysisResult, Session, TraineeDetail, SupervisorStats, ReviewListItem, TraineeSummary, VideoAnalysisRecord } from '../types';
 
 export const placeholderSessions: Session[] = [
   {
@@ -80,17 +80,19 @@ export const placeholderSessions: Session[] = [
 export const placeholderTraineeDashboard = {
   welcomeName: 'Alex',
   date: '2026-06-20',
-  stats: {
-    overallFormScore: { label: 'Overall Form Score', value: 85, trend: 'up' as const, trendValue: '+5%' },
-    sessionsThisMonth: { label: 'Sessions This Month', value: 12, trend: 'up' as const, trendValue: '+3' },
-    improvementRate: { label: 'Improvement Rate', value: '14%', trend: 'up' as const, trendValue: '+12%' },
-    coachFeedback: { label: 'Coach Feedback', value: '3', trend: 'up' as const, trendValue: '+0.3' },
-  },
+  totalSessions: 12,
+  avgScore: 78,
+  bestSession: 92,
+  weeklyStreak: 4,
   weeklyTrend: [
     { date: 'Week 1', score: 71 },
     { date: 'Week 2', score: 76 },
     { date: 'Week 3', score: 80 },
     { date: 'Week 4', score: 85 },
+  ],
+  byTaskType: [
+    { name: 'Sweep', score: 81, sessions: 7 },
+    { name: 'Hand', score: 74, sessions: 5 },
   ],
   performanceBreakdown: [
     { name: 'Form Quality', value: 85 },
@@ -99,7 +101,6 @@ export const placeholderTraineeDashboard = {
     { name: 'Tempo', value: 90 },
     { name: 'Stability', value: 88 },
   ],
-  recentSessions: placeholderSessions,
 };
 
 export const placeholderAnalysisResult: AnalysisResult = {
@@ -137,45 +138,42 @@ export const placeholderAnalysisResult: AnalysisResult = {
   ],
 };
 
-export const placeholderTraineeProgress: TraineeProgress = {
-  totalSessions: 8,
-  avgFormScore: 80.4,
-  bestSession: 91,
-  monthlyImprovement: 14,
+export const placeholderTraineeDetail: TraineeDetail = {
+  totalSessions: 12,
+  avgScore: 78,
+  bestSession: 92,
+  weeklyStreak: 4,
   scoreTrends: [
-    { date: '2026-05-01', form: 68, rangeOfMotion: 60, symmetry: 79, tempo: 75, stability: 73 },
-    { date: '2026-05-08', form: 71, rangeOfMotion: 62, symmetry: 80, tempo: 80, stability: 76 },
-    { date: '2026-05-15', form: 73, rangeOfMotion: 65, symmetry: 83, tempo: 82, stability: 80 },
-    { date: '2026-05-22', form: 76, rangeOfMotion: 67, symmetry: 84, tempo: 90, stability: 88 },
-    { date: '2026-05-29', form: 80, rangeOfMotion: 70, symmetry: 87, tempo: 90, stability: 88 },
-    { date: '2026-06-05', form: 83, rangeOfMotion: 72, symmetry: 89, tempo: 90, stability: 88 },
-    { date: '2026-06-12', form: 87, rangeOfMotion: 74, symmetry: 91, tempo: 90, stability: 88 },
+    { date: '2026-05-01', speed: 65, width: 70, drift: 60, rhythm: 68 },
+    { date: '2026-05-08', speed: 68, width: 72, drift: 63, rhythm: 71 },
+    { date: '2026-05-15', speed: 72, width: 75, drift: 68, rhythm: 74 },
+    { date: '2026-05-22', speed: 76, width: 78, drift: 72, rhythm: 78 },
+    { date: '2026-05-29', speed: 80, width: 80, drift: 75, rhythm: 82 },
+    { date: '2026-06-05', speed: 83, width: 82, drift: 78, rhythm: 85 },
+    { date: '2026-06-12', speed: 87, width: 85, drift: 82, rhythm: 88 },
   ],
-  byExerciseType: [
-    { name: 'RDL', score: 77, sessions: 6 },
-    { name: 'Bench Press', score: 83, sessions: 15 },
-    { name: 'Deadlift', score: 91, sessions: 8 },
-    { name: 'Overhead Press', score: 84, sessions: 10 },
-    { name: 'Back Squat', score: 75, sessions: 12 },
+  byTaskType: [
+    { name: 'Sweep', score: 81, sessions: 7 },
+    { name: 'Hand', score: 74, sessions: 5 },
   ],
   sessionLog: [
-    { id: 'log-1', date: '2026-06-11', exercise: 'Overhead Press Form', name: 'Overhead Press', formScore: 87, rangeScore: 72, symmetryScore: 91, totalScore: 87, status: 'reviewed', coachName: 'Dr. Williams' },
-    { id: 'log-2', date: '2026-06-16', exercise: 'Squat Depth Analysis', name: 'Back Squat', formScore: 74, rangeScore: 65, symmetryScore: 88, totalScore: 74, status: 'reviewed', coachName: 'Dr. Williams' },
-    { id: 'log-3', date: '2026-06-14', exercise: 'Deadlift Mechanics', name: 'Deadlift', formScore: 91, rangeScore: 85, symmetryScore: 94, totalScore: 91, status: 'pending' },
-    { id: 'log-4', date: '2026-06-11', exercise: 'Bench Press Stability', name: 'Bench Press', formScore: 83, rangeScore: 78, symmetryScore: 86, totalScore: 83, status: 'reviewed', coachName: 'Dr. Williams' },
-    { id: 'log-5', date: '2026-06-09', exercise: 'Back Squat Heavy', name: 'Back Squat', formScore: 79, rangeScore: 78, symmetryScore: 85, totalScore: 79, status: 'reviewed' },
-    { id: 'log-6', date: '2026-06-09', exercise: 'Overhead Press Volume', name: 'Overhead Press', formScore: 81, rangeScore: 68, symmetryScore: 88, totalScore: 81, status: 'reviewed' },
-    { id: 'log-7', date: '2026-06-09', exercise: 'Romanian Deadlift', name: 'Romanian Deadlift', formScore: 77, rangeScore: 82, symmetryScore: 90, totalScore: 77, status: 'reviewed' },
-    { id: 'log-8', date: '2026-06-09', exercise: 'Squat Technique', name: 'Back Squat', formScore: 71, rangeScore: 62, symmetryScore: 82, totalScore: 71, status: 'reviewed' },
+    { id: 'log-1', date: '2026-06-12', sessionName: 'Morning Sweep Practice', taskType: 'sweep', speedScore: 85, widthScore: 88, driftScore: 82, rhythmScore: 90, totalScore: 86, status: 'reviewed', coachName: 'Dr. Williams' },
+    { id: 'log-2', date: '2026-06-11', sessionName: 'Hand Grip Drill', taskType: 'hand', speedScore: 72, widthScore: 68, driftScore: 75, rhythmScore: 70, totalScore: 71, status: 'reviewed', coachName: 'Dr. Williams' },
+    { id: 'log-3', date: '2026-06-10', sessionName: 'Sweep Width Control', taskType: 'sweep', speedScore: 80, widthScore: 82, driftScore: 76, rhythmScore: 84, totalScore: 81, status: 'pending' },
+    { id: 'log-4', date: '2026-06-09', sessionName: 'Full Sweep Technique', taskType: 'sweep', speedScore: 78, widthScore: 75, driftScore: 70, rhythmScore: 76, totalScore: 75, status: 'reviewed', coachName: 'Dr. Williams' },
+    { id: 'log-5', date: '2026-06-07', sessionName: 'Hand Roll Analysis', taskType: 'hand', speedScore: 65, widthScore: 60, driftScore: 68, rhythmScore: 62, totalScore: 64, status: 'reviewed' },
+    { id: 'log-6', date: '2026-06-05', sessionName: 'Sweep Rhythm Training', taskType: 'sweep', speedScore: 75, widthScore: 78, driftScore: 72, rhythmScore: 80, totalScore: 76, status: 'reviewed', coachName: 'Dr. Williams' },
+    { id: 'log-7', date: '2026-06-03', sessionName: 'Sweep Speed Control', taskType: 'sweep', speedScore: 70, widthScore: 72, driftScore: 65, rhythmScore: 73, totalScore: 70, status: 'reviewed' },
+    { id: 'log-8', date: '2026-06-01', sessionName: 'Hand Grip Basics', taskType: 'hand', speedScore: 58, widthScore: 55, driftScore: 62, rhythmScore: 56, totalScore: 58, status: 'reviewed', coachName: 'Dr. Williams' },
   ],
   allMetrics: [
-    { date: '2026-05-01', form: 68, rangeOfMotion: 60, symmetry: 79 },
-    { date: '2026-05-08', form: 71, rangeOfMotion: 62, symmetry: 80 },
-    { date: '2026-05-15', form: 73, rangeOfMotion: 65, symmetry: 83 },
-    { date: '2026-05-22', form: 76, rangeOfMotion: 67, symmetry: 84 },
-    { date: '2026-05-29', form: 80, rangeOfMotion: 70, symmetry: 87 },
-    { date: '2026-06-05', form: 83, rangeOfMotion: 72, symmetry: 89 },
-    { date: '2026-06-12', form: 87, rangeOfMotion: 74, symmetry: 91 },
+    { date: '2026-05-01', speed: 65, width: 70, drift: 60, rhythm: 68 },
+    { date: '2026-05-08', speed: 68, width: 72, drift: 63, rhythm: 71 },
+    { date: '2026-05-15', speed: 72, width: 75, drift: 68, rhythm: 74 },
+    { date: '2026-05-22', speed: 76, width: 78, drift: 72, rhythm: 78 },
+    { date: '2026-05-29', speed: 80, width: 80, drift: 75, rhythm: 82 },
+    { date: '2026-06-05', speed: 83, width: 82, drift: 78, rhythm: 85 },
+    { date: '2026-06-12', speed: 87, width: 85, drift: 82, rhythm: 88 },
   ],
 };
 
@@ -210,3 +208,12 @@ export const placeholderSupervisorStats: SupervisorStats = {
   ],
   allTrainees: placeholderAllTrainees,
 };
+
+export const placeholderVideoAnalysisHistory: VideoAnalysisRecord[] = [
+  { id: 'va-1', date: '2026-07-15', sessionName: 'Afternoon Sweep Analysis', taskType: 'sweep', status: 'reviewed', coachName: 'Dr. Williams' },
+  { id: 'va-2', date: '2026-07-13', sessionName: 'Hand Grip Roll Check', taskType: 'hand', status: 'reviewed', coachName: 'Dr. Williams' },
+  { id: 'va-3', date: '2026-07-10', sessionName: 'Sweep Width Practice', taskType: 'sweep', status: 'reviewed' },
+  { id: 'va-4', date: '2026-07-08', sessionName: 'Hand Roll Speed Test', taskType: 'hand', status: 'pending' },
+  { id: 'va-5', date: '2026-07-05', sessionName: 'Full Sweep Recording', taskType: 'sweep', status: 'reviewed', coachName: 'Dr. Williams' },
+  { id: 'va-6', date: '2026-07-02', sessionName: 'Hand Grip Baseline', taskType: 'hand', status: 'reviewed' },
+];

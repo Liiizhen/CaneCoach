@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Mic, MicOff, Camera as CameraIcon, CameraOff } from 'lucide-react';
 import { Button, Card, ProgressBar } from '../../components/ui';
 import { useRecordingStore } from '../../stores/recordingStore';
+import { useUploadStore } from '../../stores/uploadStore';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { useSpeech } from '../../hooks/useSpeech';
 import { uploadVideo } from '../../lib/placeholderService';
@@ -15,6 +16,7 @@ export function RecordLivePage() {
   const chunksRef = useRef<Blob[]>([]);
 
   const { isRecording, duration, startRecording, stopRecording, tick, setVideoBlob, reset } = useRecordingStore();
+  const { setResult, setFile } = useUploadStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
 
@@ -22,8 +24,9 @@ export function RecordLivePage() {
   const [cameraError, setCameraError] = useState(false);
   const [micMuted, setMicMuted] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [isUploading, setIsUploading] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'analyzing'>('idle');
   const [guidingText] = useState('Make sure you are in a well-lit area. Position yourself so your full body is visible in the frame. Ensure the background is clear of obstacles.');
+  const [taskType, setTaskType] = useState<string>('sweep');
 
   useEffect(() => {
     document.title = 'Record - DONUT';
@@ -94,10 +97,30 @@ export function RecordLivePage() {
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
     recorder.onstop = async () => {
       const blob = new Blob(chunksRef.current, { type: 'video/webm' });
+      const file = new File([blob], 'recording.webm', { type: 'video/webm' });
       setVideoBlob(blob);
-      setIsUploading(true);
-      await uploadVideo(new File([blob], 'recording.webm', { type: 'video/webm' }), (pct) => setUploadProgress(pct));
-      setIsUploading(false);
+      setPhase('uploading');
+      setUploadProgress(0);
+      let analysisTimer: ReturnType<typeof setInterval> | null = null;
+      const result = await uploadVideo(file, (pct) => {
+        setUploadProgress(pct);
+        if (pct >= 100 && !analysisTimer) {
+          setPhase('analyzing');
+          setUploadProgress(0);
+          const startTime = Date.now();
+          analysisTimer = setInterval(() => {
+            const elapsed = Date.now() - startTime;
+            const simPct = Math.min(95, Math.round((elapsed / 60000) * 95));
+            setUploadProgress(simPct);
+          }, 500);
+        }
+      }, taskType);
+      if (analysisTimer) clearInterval(analysisTimer);
+      setUploadProgress(100);
+      const videoUrl = result.video_url ?? URL.createObjectURL(blob);
+      setResult(result.events, videoUrl, result.task_type);
+      setFile(file);
+      setPhase('idle');
       speak('Recording stopped');
       addNotification({ type: 'success', message: 'Upload completed' });
       navigate('/trainee/analysis');
@@ -106,7 +129,7 @@ export function RecordLivePage() {
     startRecording();
     timerRef.current = setInterval(() => tick(), 1000);
     speak('Recording started');
-  }, [stream]);
+  }, [stream, taskType]);
 
   const handleStopRecording = useCallback(() => {
     mediaRecorderRef.current?.stop();
@@ -121,11 +144,32 @@ export function RecordLivePage() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto flex flex-col gap-6">
+    <div className="max-w-7xl mx-auto flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Record Training Session</h1>
         <p className="text-sm text-[var(--color-text-secondary)] mt-1">Record your session using your camera</p>
       </div>
+      {!isRecording && phase === 'idle' && (
+        <Card padding="lg">
+          <p className="text-sm font-medium text-[var(--color-text-primary)] mb-3">Analysis Type</p>
+          <div className="flex gap-4">
+            <label className={`flex-1 flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${taskType === 'sweep' ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10' : 'border-[var(--color-border)] hover:border-[var(--color-text-secondary)]'}`}>
+              <input type="radio" name="taskType" value="sweep" checked={taskType === 'sweep'} onChange={() => setTaskType('sweep')} className="accent-[var(--color-accent)]" />
+              <div>
+                <p className="text-sm font-medium text-[var(--color-text-primary)]">Sweep</p>
+                <p className="text-xs text-[var(--color-text-secondary)]">Full-body cane swing analysis</p>
+              </div>
+            </label>
+            <label className={`flex-1 flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${taskType === 'hand' ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10' : 'border-[var(--color-border)] hover:border-[var(--color-text-secondary)]'}`}>
+              <input type="radio" name="taskType" value="hand" checked={taskType === 'hand'} onChange={() => setTaskType('hand')} className="accent-[var(--color-accent)]" />
+              <div>
+                <p className="text-sm font-medium text-[var(--color-text-primary)]">Hand</p>
+                <p className="text-xs text-[var(--color-text-secondary)]">Grip and roll analysis</p>
+              </div>
+            </label>
+          </div>
+        </Card>
+      )}
       {cameraError ? (
         <Card padding="lg" className="text-center">
           <CameraOff size={48} className="mx-auto text-[var(--color-danger)] mb-3" />
@@ -136,7 +180,7 @@ export function RecordLivePage() {
         <Card padding="none" className="overflow-hidden">
           <div className="relative bg-black aspect-video">
             <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover" aria-label="Camera preview" />
-            {!isRecording && !isUploading && (
+            {!isRecording && phase === 'idle' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40">
                 <p className="text-white text-sm px-4 text-center mb-3">{guidingText}</p>
                 <Button variant="secondary" size="sm" onClick={() => speak(guidingText)} data-announce="Play Guidance Audio button">Play Guidance Audio</Button>
@@ -149,9 +193,9 @@ export function RecordLivePage() {
                 <span className="text-sm text-white">{formatTime(duration)}</span>
               </div>
             )}
-            {isUploading && (
+            {phase !== 'idle' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60">
-                <p className="text-white text-sm mb-2">Uploading...</p>
+                <p className="text-white text-sm mb-2">{phase === 'uploading' ? 'Uploading...' : 'Analyzing...'}</p>
                 <ProgressBar progress={uploadProgress} className="w-64" />
               </div>
             )}

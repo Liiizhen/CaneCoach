@@ -1,21 +1,13 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Award, ArrowRight, Clock, Play, Plus, Target, TrendingUp } from 'lucide-react';
+import { Calendar, Target, Award, TrendingUp, Play, Plus, ArrowRight } from 'lucide-react';
 import { Card, StatCard, Button, Spinner } from '../../components/ui';
-// import { LineChartWrapper, RadarChartWrapper } from '../../components/charts/Chart';
+import { BarChartWrapper } from '../../components/charts/Chart';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchTraineeDashboard, fetchSessions } from '../../lib/placeholderService'
-import { getTaskLabel, getStatusLabel, getStatusTone } from '../../utils/session';
-
-/*
-function scoreLabel(score: number | undefined): string {
-  if (!score && score !== 0) return '';
-  if (score >= 85) return 'Excellent';
-  if (score >= 80) return 'Good';
-  return 'Needs Work';
-}
-*/
+import { fetchTraineeDashboard, fetchSessions, fetchVideoAnalysisHistory } from '../../lib/placeholderService';
+import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, getUploadTaskLabel } from '../../utils/session';
+import type { VideoAnalysisRecord } from '../../types';
 
 export function TraineeDashboardPage() {
   const navigate = useNavigate();
@@ -23,6 +15,7 @@ export function TraineeDashboardPage() {
   const { speak } = useSpeech();
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchTraineeDashboard>> | null>(null);
   const [recentSessions, setRecentSessions] = useState<any[]>([]);
+  const [videoHistory, setVideoHistory] = useState<VideoAnalysisRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -30,16 +23,22 @@ export function TraineeDashboardPage() {
 
     const loadData = async () => {
       try {
-        const dashboardData = await fetchTraineeDashboard();
-        setData(dashboardData as unknown as Awaited<ReturnType<typeof fetchTraineeDashboard>>);
+        const [progress, sessions, history] = await Promise.all([
+          fetchTraineeDashboard(),
+          fetchSessions(),
+          fetchVideoAnalysisHistory(),
+        ]);
 
-        const sessions = await fetchSessions();
-        const sortedSessions = sessions.sort((a: any, b: any) => {
+        setData(progress as unknown as Awaited<ReturnType<typeof fetchTraineeDashboard>>);
+
+        const sortedSessions = (sessions as any[]).sort((a: any, b: any) => {
           const dateA = new Date(a.started_at || a.created_at);
           const dateB = new Date(b.started_at || b.created_at);
           return dateB.getTime() - dateA.getTime();
         });
         setRecentSessions(sortedSessions.slice(0, 5));
+
+        setVideoHistory((history as unknown as VideoAnalysisRecord[]).slice(0, 5));
 
         setLoading(false);
         const name = user?.full_name || 'User';
@@ -55,12 +54,12 @@ export function TraineeDashboardPage() {
 
   if (loading || !data) return <Spinner size="lg" label="Loading dashboard" />;
 
-  const statIcons: Record<string, ReactNode> = {
-    overallFormScore: <Target size={24} />,
-    sessionsThisMonth: <Clock size={24} />,
-    improvementRate: <TrendingUp size={24} />,
-    coachFeedback: <Award size={24} />,
-  };
+  const stats = [
+    { label: 'Total Sessions', value: data.totalSessions, icon: <Calendar size={24} /> },
+    { label: 'Avg Cane Score', value: data.avgScore, icon: <Target size={24} /> },
+    { label: 'Best Session', value: data.bestSession, icon: <Award size={24} /> },
+    { label: 'Weekly Streak', value: `${data.weeklyStreak} wk`, icon: <TrendingUp size={24} /> },
+  ];
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,73 +77,34 @@ export function TraineeDashboardPage() {
           </Button>
         </div>
       </div>
+
+      {/* ── Stats cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {Object.entries(data.stats).map(([key, stat]) => {
-          let displayValue = stat.value;
-          if (key === 'overallFormScore') displayValue = `${stat.value}/100`;
-          if (key === 'coachFeedback') displayValue = String(stat.value).replace('/5', ' new');
-          return <StatCard key={key} icon={statIcons[key]} label={stat.label} value={displayValue} />;
-        })}
+        {stats.map((s) => (
+          <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} />
+        ))}
       </div>
-      {/*
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card padding="lg">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">WEEKLY FORM SCORE TREND</h2>
-          <LineChartWrapper
-            data={data.weeklyTrend}
-            xKey="date"
-            lines={[{ dataKey: 'score', color: 'var(--color-accent)', name: 'Form Score' }]}
-            description="Weekly form score trend over the last 4 weeks"
-            height={250}
-          />
-        </Card>
-        <Card padding="lg">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">PERFORMANCE BREAKDOWN</h2>
-          <RadarChartWrapper
-            data={data.performanceBreakdown}
-            angleKey="name"
-            values={[{ dataKey: 'value', color: 'var(--color-accent)', name: 'Score' }]}
-            description="Performance breakdown across 5 dimensions"
-            height={250}
-          />
-        </Card>
-      </div>
-      */}
-      {/*
+
+      {/* ── BY TASK TYPE ── */}
       <Card padding="lg">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT SESSIONS</h2>
-          <Link to="/trainee/progress" className="text-sm text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] flex items-center gap-1" data-announce="View all sessions link">
-            View all <ArrowRight size={14} />
-          </Link>
-        </div>
-        <div className="flex flex-col -mx-6">
-          {data.recentSessions.map((s) => (
-            <div key={s.id} className="border-t border-[var(--color-border)] px-6 py-4 grid grid-cols-[1fr_auto] gap-4">
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-[var(--color-text-primary)]">{s.name}</span>
-                  <Badge variant={s.status === 'completed' || s.status === 'reviewed' ? 'success' : 'warning'}>
-                    <span className="flex items-center gap-1">
-                      {s.status === 'completed' || s.status === 'reviewed' ? <CheckCircle2 size={12} /> : <Clock size={12} />}
-                      {s.status === 'completed' || s.status === 'reviewed' ? 'Reviewed' : 'Pending Review'}
-                    </span>
-                  </Badge>
-                </div>
-                <span className="text-xs text-[var(--color-text-secondary)]">{s.date}</span>
-                <p className="text-xs text-[var(--color-text-muted)] truncate">{s.notes || '-'}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge variant={s.totalScore != null && s.totalScore >= 85 ? 'success' : s.totalScore != null && s.totalScore >= 80 ? 'info' : s.totalScore != null && s.totalScore >= 60 ? 'warning' : 'danger'}>
-                  {s.totalScore ?? 'N/A'} - {scoreLabel(s.totalScore)}
-                </Badge>
-                <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/results/${s.id}`)} data-announce={`View Analysis for ${s.name}, on ${s.date}, score ${s.totalScore ?? 'N/A'} - ${scoreLabel(s.totalScore)}, status ${s.status === 'completed' || s.status === 'reviewed' ? 'Reviewed' : 'Pending Review'}`}>View Analysis</Button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">BY TASK TYPE</h2>
+        <BarChartWrapper
+          data={data.byTaskType as unknown as Record<string, unknown>[]}
+          xKey="name"
+          bars={[{ dataKey: 'score', color: 'var(--color-accent)', name: 'Avg Score' }]}
+          description="Average score by task type"
+          height={300}
+          layout="horizontal"
+          barColorAccessor={(entry) => {
+            const score = entry.score as number;
+            if (score >= 85) return 'var(--color-success)';
+            if (score >= 75) return 'var(--color-warning)';
+            return 'var(--color-danger)';
+          }}
+        />
       </Card>
-      */}
+
+      {/* ── RECENT SESSIONS ── */}
       <Card padding="lg">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT SESSIONS</h2>
@@ -179,6 +139,49 @@ export function TraineeDashboardPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/live/${s.id}`)} data-announce={`View Session ${s.id}`}>
+                    View
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </Card>
+
+      {/* ── RECENT VIDEO ANALYSIS ── */}
+      <Card padding="lg">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT VIDEO ANALYSIS</h2>
+          <Link to="/trainee/record" className="text-sm text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] flex items-center gap-1" data-announce="View all video analysis link">
+            View all <ArrowRight size={14} />
+          </Link>
+        </div>
+        <div className="flex flex-col -mx-6">
+          {videoHistory.length === 0 ? (
+            <div className="text-center py-8 text-[var(--color-text-secondary)]">
+              No video analysis records yet. Upload or record your first session.
+            </div>
+          ) : (
+            videoHistory.map((record) => (
+              <div key={record.id} className="border-t border-[var(--color-border)] px-6 py-4 grid grid-cols-[1fr_auto] gap-4">
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{record.sessionName}</span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(record.status) === 'success'
+                        ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                        : getStatusTone(record.status) === 'warning'
+                          ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
+                          : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
+                    }`}>
+                      {getStatusLabel(record.status)}
+                    </span>
+                  </div>
+                  <span className="text-xs text-[var(--color-text-secondary)]">
+                    {formatDate(record.date)} · {getUploadTaskLabel(record.taskType)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/results/${record.id}`)} data-announce={`View ${record.sessionName}`}>
                     View
                   </Button>
                 </div>
