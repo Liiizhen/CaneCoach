@@ -5,8 +5,9 @@ import {
   placeholderSessions,
   placeholderTraineeDashboard,
   placeholderAnalysisResult,
-  placeholderTraineeProgress,
+  placeholderTraineeDetail,
   placeholderSupervisorStats,
+  placeholderVideoAnalysisHistory,
   // placeholderAllReviews,
   // placeholderAllTrainees,
 } from '../data/placeholder';
@@ -64,8 +65,12 @@ export async function fetchAnalysisResult(sessionId: string) {
   return fetchWithFallback(`/analysis/${sessionId}`, placeholderAnalysisResult);
 }
 
-export async function fetchTraineeProgress() {
-  return fetchWithFallback('/trainee/progress', placeholderTraineeProgress);
+export async function fetchTraineeDetail() {
+  return fetchWithFallback('/trainee/detail', placeholderTraineeDetail);
+}
+
+export async function fetchVideoAnalysisHistory() {
+  return fetchWithFallback('/video-analysis/history', placeholderVideoAnalysisHistory);
 }
 
 export async function fetchSupervisorStats() {
@@ -92,14 +97,19 @@ export async function createSession(data: { task_type: string }) {
   }
 }
 
-export async function uploadVideo(file: File, taskType: string = 'sweep', onProgress?: (pct: number) => void) {
+export interface UploadResult {
+  task_type: string;
+  count: number;
+  events: any[];
+  video_url: string | null;
+}
+
+export async function uploadVideo(file: File, onProgress?: (pct: number) => void, taskType: string = 'sweep'): Promise<UploadResult> {
   const formData = new FormData();
   formData.append('video', file);
   formData.append('task_type', taskType);
   try {
     const response = await api.post('/upload/video', formData, {
-      // Override the client's default application/json so the browser sets a
-      // multipart boundary; CV analysis of a full clip needs a long timeout.
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 300000,
       onUploadProgress: (e) => {
@@ -108,13 +118,13 @@ export async function uploadVideo(file: File, taskType: string = 'sweep', onProg
         }
       },
     });
-    return response.data;
+    return { ...response.data, video_url: response.data.video_url ?? null };
   } catch {
     for (let pct = 0; pct <= 100; pct += 10) {
       await new Promise(r => setTimeout(r, 200));
       if (onProgress) onProgress(Math.min(pct, 100));
     }
-    return { url: 'placeholder-video-url.mp4', sessionId: 'session-placeholder' };
+    return { task_type: taskType, count: 0, events: [], video_url: null };
   }
 }
 

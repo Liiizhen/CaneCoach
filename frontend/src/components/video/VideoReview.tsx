@@ -186,7 +186,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
               onLoadedMetadata={handleLoadedMetadata}
               onEnded={() => setIsPlaying(false)}
               onClick={togglePlay}
-              className="w-full h-[400px] aspect-video object-contain cursor-pointer"
+              className="w-full h-[470px] aspect-video object-contain cursor-pointer"
               aria-label="Video review player"
             />
             {selectedAnnotation && (() => {
