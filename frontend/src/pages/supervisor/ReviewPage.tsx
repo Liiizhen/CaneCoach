@@ -4,7 +4,7 @@ import { VideoReview } from '../../components/video/VideoReview';
 import { Spinner } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useAuthStore } from '../../stores/authStore';
-import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, deleteSessionAnnotation } from '../../lib/placeholderService';
+import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, deleteSessionAnnotation, deleteSessionEvent } from '../../lib/placeholderService';
 import { getTaskLabel } from '../../utils/session';
 import type { VideoAnnotation } from '../../types';
 
@@ -44,7 +44,7 @@ export function ReviewPage() {
 
   const annotations = useMemo(() => {
     const evAnns = events.map((e: any, i: number) => ({
-      id: `ev-${i}`, timestamp: fmt(e.t_ms / 1000), timestampSeconds: e.t_ms / 1000,
+      id: `ev-${e.id ?? i}`, timestamp: fmt(e.t_ms / 1000), timestampSeconds: e.t_ms / 1000,
       text: e.cue.charAt(0).toUpperCase() + e.cue.slice(1), coach: 'CaneCoach AI',
       type: INFO_KINDS.has(e.kind) ? 'info' : 'warning',
     } as VideoAnnotation));
@@ -84,6 +84,10 @@ export function ReviewPage() {
       onDeleteNote={(id) => {
         deleteSessionAnnotation(id).catch(() => {});
         setNotes((prev) => prev.filter((n) => n.id !== id));
+      }}
+      onDeleteEvent={(id) => {
+        deleteSessionEvent(id).catch(() => {});
+        setEvents((prev) => prev.filter((e) => e.id !== id));
       }}
       onBack={() => navigate('/supervisor/reviews')}
     />

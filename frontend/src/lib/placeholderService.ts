@@ -103,6 +103,10 @@ export async function addSessionAnnotation(sessionId: string | number, t_ms: num
   return response.data;
 }
 
+export async function deleteSessionEvent(eventId: number) {
+  await api.delete(`/events/${eventId}`);
+}
+
 export async function deleteSessionAnnotation(annotationId: number) {
   await api.delete(`/annotations/${annotationId}`);
 }

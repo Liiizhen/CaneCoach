@@ -165,6 +165,21 @@ def add_annotation(
     return {**row, "author": user["full_name"]}
 
 
+@router.delete("/events/{event_id}", status_code=204)
+def delete_feedback_event(
+    event_id: int,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    """Supervisors can curate away false-positive AI cues; the trainee then no
+    longer sees them either (single source of truth)."""
+    event = feedback_repository.get_event(event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    session = session_service.get_session(event["session_id"])
+    access_control_service.require_session_access(user, session, "events_delete")
+    feedback_repository.delete_event(event_id)
+
+
 @router.delete("/annotations/{annotation_id}", status_code=204)
 def delete_annotation(
     annotation_id: int,

@@ -26,9 +26,10 @@ interface VideoReviewProps {
   canAnnotate?: boolean;                       // supervisors add/delete notes; trainees read only
   onAddNote?: (t_ms: number, kind: string, text: string) => Promise<VideoAnnotation | null>;
   onDeleteNote?: (annotationId: number) => void;
+  onDeleteEvent?: (eventId: number) => void;   // curate away AI cues
 }
 
-export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote }: VideoReviewProps) {
+export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent }: VideoReviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -163,6 +164,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
 
   const handleDeleteAnnotation = (id: string) => {
     if (id.startsWith('note-')) onDeleteNote?.(Number(id.slice(5)));
+    if (id.startsWith('ev-')) onDeleteEvent?.(Number(id.slice(3)));
     setAnnotations(annotations.filter((a) => a.id !== id));
   };
 
@@ -348,7 +350,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           >
                             {ann.timestamp}
                           </button>
-                          {canAnnotate && !ann.id.startsWith('ev-') && (
+                          {canAnnotate && (
                           <button
                             onClick={() => handleDeleteAnnotation(ann.id)}
                             className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1"

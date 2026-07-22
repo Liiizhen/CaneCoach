@@ -70,7 +70,7 @@ def list_by_session(session_id: int):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT kind, cue, value, confidence, t_ms FROM feedback_events "
+                "SELECT id, kind, cue, value, confidence, t_ms FROM feedback_events "
                 "WHERE session_id = %s ORDER BY t_ms;", (session_id,))
             return cur.fetchall()
     finally:
@@ -82,6 +82,26 @@ def delete_by_session(session_id: int):
     try:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM feedback_events WHERE session_id = %s;", (session_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_event(event_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM feedback_events WHERE id = %s;", (event_id,))
+            return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def delete_event(event_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM feedback_events WHERE id = %s;", (event_id,))
         conn.commit()
     finally:
         conn.close()
