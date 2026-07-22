@@ -4,18 +4,16 @@ import { Calendar, ChevronRight, Clock, CheckCircle, ArrowLeft, Filter } from 'l
 import { Card, StatCard, Spinner, Button, Select } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { fetchSessions } from '../../lib/placeholderService';
-import { getTaskLabel, getUploadTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
-import type { ReviewListItem, VideoAnalysisRecord } from '../../types';
+import { getTaskLabel, formatDate, formatTime } from '../../utils/session';
+import type { ReviewListItem } from '../../types';
 
 export function TraineeDetailPage() {
   const { traineeName } = useParams<{ traineeName: string }>();
   const navigate = useNavigate();
   const { speak } = useSpeech();
   const [sessions, setSessions] = useState<ReviewListItem[]>([]);
-  const [videoHistory, setVideoHistory] = useState<VideoAnalysisRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sessionTaskFilter, setSessionTaskFilter] = useState('all');
-  const [videoTaskFilter, setVideoTaskFilter] = useState('all');
+  const [taskFilter, setTaskFilter] = useState('all');
 
   const decodedName = decodeURIComponent(traineeName ?? '');
 
@@ -23,51 +21,29 @@ export function TraineeDetailPage() {
     document.title = `${decodedName} - Cane Walking Analysis - DONUT`;
     speak(`${decodedName}'s cane walking analysis`);
     fetchSessions().then((allSessions) => {
-      const traineeSessions = (allSessions as unknown as ReviewListItem[]).filter(
+      setSessions((allSessions as unknown as ReviewListItem[]).filter(
         (s) => s.trainee_name === decodedName
-      );
-      setSessions(traineeSessions);
-      setVideoHistory(traineeSessions
-        .filter((s: any) => s.status === 'ended')
-        .map((s: any) => ({
-          id: String(s.id),
-          date: s.started_at,
-          sessionName: getUploadTaskLabel(s.task_type),
-          taskType: s.task_type,
-          source: s.source || 'live',
-          status: 'pending',
-        })) as VideoAnalysisRecord[]);
+      ));
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [decodedName]);
 
-  const sessionTaskOptions = useMemo(() => {
+  const taskOptions = useMemo(() => {
     if (!sessions.length) return [{ value: 'all', label: 'All Tasks' }];
     const names = Array.from(new Set(sessions.map((s) => s.task_type).filter(Boolean)));
     return [{ value: 'all', label: 'All Tasks' }, ...names.map((n) => ({ value: n!, label: getTaskLabel(n) }))];
   }, [sessions]);
 
   const filteredSessions = useMemo(() => {
-    if (sessionTaskFilter === 'all') return sessions;
-    return sessions.filter((s) => s.task_type === sessionTaskFilter);
-  }, [sessions, sessionTaskFilter]);
-
-  const videoTaskOptions = useMemo(() => {
-    if (!videoHistory.length) return [{ value: 'all', label: 'All Tasks' }];
-    const names = Array.from(new Set(videoHistory.map((l) => l.taskType)));
-    return [{ value: 'all', label: 'All Tasks' }, ...names.map((n) => ({ value: n, label: getUploadTaskLabel(n) }))];
-  }, [videoHistory]);
-
-  const filteredVideoHistory = useMemo(() => {
-    if (videoTaskFilter === 'all') return videoHistory;
-    return videoHistory.filter((l) => l.taskType === videoTaskFilter);
-  }, [videoHistory, videoTaskFilter]);
+    if (taskFilter === 'all') return sessions;
+    return sessions.filter((s) => s.task_type === taskFilter);
+  }, [sessions, taskFilter]);
 
   if (loading) return <Spinner size="lg" label="Loading progress" />;
 
   const stats = [
     { label: 'Total Sessions', value: sessions.length, icon: <Calendar size={24} /> },
-    { label: 'Analysed Recordings', value: videoHistory.length, icon: <CheckCircle size={24} /> },
+    { label: 'Analysed Recordings', value: sessions.filter((s) => s.status === 'ended').length, icon: <CheckCircle size={24} /> },
   ];
 
   return (
@@ -83,22 +59,22 @@ export function TraineeDetailPage() {
       </div>
 
       {/* ── Stats cards ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {stats.map((s) => (
           <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} />
         ))}
       </div>
 
-      {/* ── Session Log (Live Sessions) ── */}
+      {/* ── Sessions (live practices and uploads in one list) ── */}
       <Card padding="lg">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] tracking-wider">Session Log</h2>
+          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] tracking-wider">Sessions</h2>
           <div className="flex items-center gap-2">
             <Filter size={16} className="text-[var(--color-text-muted)] shrink-0" />
             <Select
-              options={sessionTaskOptions}
-              value={sessionTaskFilter}
-              onChange={(e) => setSessionTaskFilter(e.target.value)}
+              options={taskOptions}
+              value={taskFilter}
+              onChange={(e) => setTaskFilter(e.target.value)}
               className="w-44"
             />
           </div>
@@ -109,21 +85,25 @@ export function TraineeDetailPage() {
               key={session.id}
               to={`/supervisor/review/${session.id}`}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
-              data-announce={`Session ${session.id}: ${getTaskLabel(session.task_type)}, ${getStatusLabel(session.status)}`}
+              data-announce={`${getTaskLabel(session.task_type)} on ${formatDate(session.started_at)}`}
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 flex-wrap">
                   <strong className="text-[var(--color-text-primary)]">
                     {getTaskLabel(session.task_type)}
                   </strong>
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(session.status) === 'success'
-                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
-                      : getStatusTone(session.status) === 'warning'
-                        ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
-                        : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    ((session as any).source || 'live') === 'upload'
+                      ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent)]'
+                      : 'bg-[var(--color-primary)]/10 text-[var(--color-primary)]'
                   }`}>
-                    {getStatusLabel(session.status)}
+                    {((session as any).source || 'live') === 'upload' ? 'Uploaded Analysis' : 'Live Practice'}
                   </span>
+                  {session.status === 'live' && (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--color-success)]/10 text-[var(--color-success)]">
+                      Live now
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">
                   <span className="flex items-center gap-1">
@@ -136,9 +116,6 @@ export function TraineeDetailPage() {
                       {formatTime(session.started_at)}
                     </span>
                   )}
-                  <span className="text-[var(--color-text-muted)]">
-                    #{String(session.id).slice(0, 8)}
-                  </span>
                 </div>
               </div>
               <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
@@ -146,62 +123,6 @@ export function TraineeDetailPage() {
           ))}
           {filteredSessions.length === 0 && (
             <p className="text-center text-[var(--color-text-muted)] py-8">No sessions found.</p>
-          )}
-        </div>
-      </Card>
-
-      {/* ── Video Analysis History ── */}
-      <Card padding="lg">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] tracking-wider">Video Analysis History</h2>
-          <div className="flex items-center gap-2">
-            <Filter size={16} className="text-[var(--color-text-muted)] shrink-0" />
-            <Select
-              options={videoTaskOptions}
-              value={videoTaskFilter}
-              onChange={(e) => setVideoTaskFilter(e.target.value)}
-              className="w-44"
-            />
-          </div>
-        </div>
-        <div className="flex flex-col gap-2">
-          {filteredVideoHistory.map((record) => (
-            <Link
-              key={record.id}
-              to={`/supervisor/review/${record.id}`}
-              className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
-              data-announce={`${record.sessionName} on ${formatDate(record.date)}`}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <strong className="text-[var(--color-text-primary)]">
-                    {record.sessionName}
-                  </strong>
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(record.status) === 'success'
-                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
-                      : getStatusTone(record.status) === 'warning'
-                        ? 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
-                        : 'bg-[var(--color-text-muted)]/10 text-[var(--color-text-muted)]'
-                  }`}>
-                    {getStatusLabel(record.status)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">
-                  <span className="flex items-center gap-1">
-                    <Calendar size={14} />
-                    {formatDate(record.date)}
-                  </span>
-                  <span>{getTaskLabel(record.taskType)}</span>
-                  {record.coachName && <span>{record.coachName}</span>}
-                </div>
-              </div>
-              <div className="flex items-center gap-3 text-sm font-medium shrink-0">
-              </div>
-              <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
-            </Link>
-          ))}
-          {filteredVideoHistory.length === 0 && (
-            <p className="text-center text-[var(--color-text-muted)] py-8">No video analysis records found.</p>
           )}
         </div>
       </Card>

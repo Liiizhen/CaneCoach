@@ -155,7 +155,7 @@ export interface ReviewListItem {
   trainee_name: string;
   trainee_email: string;
   task_type?: string;
-  status: 'live' | 'other';
+  status: 'live' | 'ended';
   started_at: string;
   source?: 'live' | 'upload';
 }
