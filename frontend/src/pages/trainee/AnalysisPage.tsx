@@ -3,11 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle } from 'lucide-react';
 import { Button, Card, Spinner } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
+import { useUploadStore } from '../../stores/uploadStore';
 
 export function AnalysisPage() {
   const navigate = useNavigate();
   const { speak } = useSpeech();
   const [phase, setPhase] = useState<'analyzing' | 'complete'>('analyzing');
+  const sessionId = useUploadStore((s) => s.sessionId);
 
   useEffect(() => {
     document.title = 'Analyzing Session - DONUT';
@@ -36,7 +38,7 @@ export function AnalysisPage() {
             <p className="text-sm text-[var(--color-text-secondary)] mt-1">Your session has been processed. View your detailed results below.</p>
           </div>
           <div className="flex flex-row gap-3 w-full">
-            <Button fullWidth onClick={() => navigate('/trainee/video-review/session-placeholder')} data-announce="View Analysis Results button">
+            <Button fullWidth onClick={() => navigate(sessionId != null ? `/trainee/video-review/${sessionId}` : '/trainee/history')} data-announce="View Analysis Results button">
               View Analysis Results
             </Button>
             <Button fullWidth variant="secondary" onClick={() => navigate('/trainee/record')} data-announce="Record Another button">

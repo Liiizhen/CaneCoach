@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Users, Calendar, Clock, Radio, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Users, Calendar, Clock, Radio } from 'lucide-react';
 import { Card, StatCard, Button, Spinner } from '../../components/ui';
 // import { BarChartWrapper, LineChartWrapper } from '../../components/charts/Chart';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchSupervisorStats, fetchAllTrainees, fetchSessions } from '../../lib/placeholderService';
-import type { SupervisorStats, TraineeSummary } from '../../types';
+import { fetchAllTrainees, fetchSessions } from '../../lib/placeholderService';
+import type { TraineeSummary } from '../../types';
 import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
 
 // const TRAINEE_COLORS = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-danger)', '#3B82F6', '#EC4899'];
@@ -15,7 +15,6 @@ export function SupervisorDashboardPage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { speak } = useSpeech();
-  const [data, setData] = useState<SupervisorStats | null>(null);
   const [linkedTrainees, setLinkedTrainees] = useState<TraineeSummary[]>([]);
   const [allSessions, setAllSessions] = useState<any[]>([]);
   const [recentSessions, setRecentSessions] = useState<any[]>([]);
@@ -36,10 +35,6 @@ export function SupervisorDashboardPage() {
 
     const loadData = async () => {
       try {
-        fetchSupervisorStats().then((d) => {
-          setData(d as unknown as SupervisorStats);
-        });
-
         const sessions = await fetchSessions();
         setAllSessions(sessions);
         const sortedSessions = sessions.sort((a: any, b: any) => {
@@ -68,12 +63,11 @@ export function SupervisorDashboardPage() {
     loadData();
   }, []);
 
-  if (loading || !data) return <Spinner size="lg" label="Loading overview" />;
+  if (loading) return <Spinner size="lg" label="Loading overview" />;
 
   const stats = [
     { label: 'Linked Trainees', value: linkedTrainees.length, icon: <Users size={24} /> },
     { label: 'Live Sessions', value: allSessions.length, icon: <Radio size={24} /> },
-    { label: 'Backend-enforced access', value: `RBAC`, icon: <ShieldCheck size={24} /> },
     // { label: 'Reviews This Week', value: data.reviewsThisWeek, icon: <SquareCheckBig size={24} /> },
   ];
 
