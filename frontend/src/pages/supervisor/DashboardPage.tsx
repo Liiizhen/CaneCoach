@@ -219,7 +219,6 @@ export function SupervisorDashboardPage() {
                       <span className="flex items-center gap-1">
                         {s.trainee_name}({s.trainee_email})
                       </span>
-                      <p className="text-xs text-[var(--color-text-muted)] truncate">#{String(s.id).slice(0, 8)}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
