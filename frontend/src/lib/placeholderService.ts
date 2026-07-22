@@ -54,6 +54,10 @@ export async function linkTrainee(email: string) {
   return response.data;
 }
 
+export async function unlinkTrainee(traineeId: number) {
+  await api.delete(`/supervisor/trainees/${traineeId}`);
+}
+
 export async function fetchAllTrainees(): Promise<any[]> {
   return fetchWithFallback('/supervisor/trainees'/*, placeholderAllTrainees*/);
 }

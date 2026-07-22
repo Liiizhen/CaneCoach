@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Calendar, ChevronRight, ChevronLeft, Clock, UserPlus } from 'lucide-react';
+import { Search, Calendar, ChevronRight, ChevronLeft, Clock, UserPlus, UserMinus } from 'lucide-react';
 import { Card, Button, Spinner, Modal, Input } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchAllTrainees, linkTrainee } from '../../lib/placeholderService';
+import { fetchAllTrainees, linkTrainee, unlinkTrainee } from '../../lib/placeholderService';
 import { useNotificationStore } from '../../stores/notificationStore';
 import type { TraineeSummary } from '../../types';
 import { formatDate, formatTime } from '../../utils/session';
@@ -17,9 +17,31 @@ export function TraineesPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [pendingUnlink, setPendingUnlink] = useState<TraineeSummary | null>(null);
   const [linkEmail, setLinkEmail] = useState('');
   const [linking, setLinking] = useState(false);
   const { addNotification } = useNotificationStore();
+
+  const handleUnlink = (e: React.MouseEvent, trainee: TraineeSummary) => {
+    e.preventDefault();          // the row is a Link — don't navigate
+    e.stopPropagation();
+    setPendingUnlink(trainee);
+    speak('Confirm trainee removal');
+  };
+
+  const confirmUnlink = async () => {
+    if (!pendingUnlink) return;
+    const t = pendingUnlink;
+    setPendingUnlink(null);
+    try {
+      await unlinkTrainee(t.id as unknown as number);
+      setData((prev) => prev.filter((x) => x.id !== t.id));
+      speak('Trainee removed');
+      addNotification({ type: 'success', message: `${t.full_name} unlinked` });
+    } catch (err: any) {
+      addNotification({ type: 'error', message: err.response?.data?.detail || err.message || 'Failed to unlink trainee' });
+    }
+  };
 
   const submitLink = async () => {
     if (!linkEmail.trim()) return;
@@ -130,6 +152,14 @@ export function TraineesPage() {
                   )}
                 </div>
               </div>
+              <button
+                onClick={(e) => handleUnlink(e, trainee)}
+                aria-label={`Remove ${trainee.full_name}`}
+                data-announce={`Remove trainee ${trainee.full_name} button`}
+                className="p-2 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 transition-colors shrink-0"
+              >
+                <UserMinus size={18} />
+              </button>
               <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
             </Link>
           ))}
@@ -178,6 +208,16 @@ export function TraineesPage() {
         <div className="flex gap-3 mt-5">
           <Button variant="secondary" fullWidth onClick={() => setLinkOpen(false)} data-announce="Cancel linking button">Cancel</Button>
           <Button fullWidth onClick={submitLink} loading={linking} disabled={!linkEmail.trim()} data-announce="Confirm link trainee button">Link</Button>
+        </div>
+      </Modal>
+      <Modal isOpen={pendingUnlink != null} onClose={() => setPendingUnlink(null)} title="Remove trainee" size="sm">
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          Remove {pendingUnlink?.full_name} from your linked trainees? They keep their account
+          and all their sessions — you just lose access until they are linked again.
+        </p>
+        <div className="flex gap-3 mt-5">
+          <Button variant="secondary" fullWidth onClick={() => setPendingUnlink(null)} data-announce="Cancel removal button">Cancel</Button>
+          <Button variant="danger" fullWidth onClick={confirmUnlink} data-announce="Confirm removal button">Remove</Button>
         </div>
       </Modal>
     </div>

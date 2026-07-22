@@ -32,3 +32,14 @@ def link_trainee(
     if not user_repository.link_trainee(user["id"], trainee["id"]):
         raise HTTPException(status_code=409, detail="trainee is already linked")
     return {"id": trainee["id"], "full_name": trainee["full_name"], "email": trainee["email"]}
+
+
+@router.delete("/trainees/{trainee_id}", status_code=204)
+def unlink_trainee(
+    trainee_id: int,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    """Remove the link only: the trainee keeps their account, sessions and videos;
+    this supervisor just loses access to them."""
+    if not user_repository.unlink_trainee(user["id"], trainee_id):
+        raise HTTPException(status_code=404, detail="trainee is not linked to you")

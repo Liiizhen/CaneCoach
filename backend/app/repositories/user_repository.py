@@ -92,3 +92,17 @@ def link_trainee(supervisor_id: int, trainee_id: int):
         return True
     finally:
         conn.close()
+
+
+def unlink_trainee(supervisor_id: int, trainee_id: int):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM links WHERE supervisor_id = %s AND trainee_id = %s;",
+                (supervisor_id, trainee_id))
+            removed = cur.rowcount > 0
+        conn.commit()
+        return removed
+    finally:
+        conn.close()
