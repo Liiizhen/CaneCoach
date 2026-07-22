@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Calendar, ChevronRight, Clock, CheckCircle, ArrowLeft, Filter } from 'lucide-react';
+import { Calendar, ChevronRight, Clock, TrendingUp, ArrowLeft, Filter } from 'lucide-react';
 import { Card, StatCard, Spinner, Button, Select } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { fetchSessions } from '../../lib/placeholderService';
@@ -43,7 +43,7 @@ export function TraineeDetailPage() {
 
   const stats = [
     { label: 'Total Sessions', value: sessions.length, icon: <Calendar size={24} /> },
-    { label: 'Analysed Recordings', value: sessions.filter((s) => s.status === 'ended').length, icon: <CheckCircle size={24} /> },
+    { label: 'This Week', value: sessions.filter((s) => new Date(s.started_at).getTime() >= Date.now() - 7 * 24 * 3600 * 1000).length, icon: <TrendingUp size={24} /> },
   ];
 
   return (

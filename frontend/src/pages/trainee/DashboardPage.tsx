@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Calendar, CheckCircle, Play, Plus, ArrowRight } from 'lucide-react';
+import { Calendar, TrendingUp, Play, Plus, ArrowRight } from 'lucide-react';
 import { Card, StatCard, Button, Spinner } from '../../components/ui';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -13,7 +13,7 @@ export function TraineeDashboardPage() {
   const { user } = useAuthStore();
   const { speak } = useSpeech();
   const [sessionCount, setSessionCount] = useState(0);
-  const [historyCount, setHistoryCount] = useState(0);
+  const [weekCount, setWeekCount] = useState(0);
   const [videoHistory, setVideoHistory] = useState<VideoAnalysisRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -28,7 +28,9 @@ export function TraineeDashboardPage() {
         ]);
 
         setSessionCount((sessions as any[]).length);
-        setHistoryCount((history as any[]).length);
+        const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+        setWeekCount((sessions as any[]).filter(
+          (s: any) => new Date(s.started_at || s.created_at).getTime() >= weekAgo).length);
 
         setVideoHistory((history as unknown as VideoAnalysisRecord[]).slice(0, 5));
 
@@ -48,7 +50,7 @@ export function TraineeDashboardPage() {
 
   const stats = [
     { label: 'Total Sessions', value: sessionCount, icon: <Calendar size={24} /> },
-    { label: 'Analysed Recordings', value: historyCount, icon: <CheckCircle size={24} /> },
+    { label: 'This Week', value: weekCount, icon: <TrendingUp size={24} /> },
   ];
 
   return (
