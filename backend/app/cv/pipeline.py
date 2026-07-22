@@ -299,7 +299,7 @@ def _hand_events(video_path):
         if sel is not None:
             pts = hands_px[sel]
             # reject wrist-dragged-onto-cane mis-fits
-            if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
+            if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
                 v = pts[17] - pts[5]
                 roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
                 if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
@@ -362,7 +362,7 @@ def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
     if sel is not None:
         h = res.hand_landmarks[sel]
         pts = hands_px[sel]
-        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
+        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
             lm = [[round(p.x, 4), round(p.y, 4)] for p in h]
             v = pts[17] - pts[5]
             roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
