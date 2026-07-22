@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { VideoReview } from '../../components/video/VideoReview';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useUploadStore, type FeedbackEvent } from '../../stores/uploadStore';
+import { getSessionEvents, getSessionAnnotations, getSession } from '../../lib/placeholderService';
+import { useAuthStore } from '../../stores/authStore';
+import { getTaskLabel, formatDate } from '../../utils/session';
 import type { VideoAnnotation } from '../../types';
 import { Card } from '../../components/ui';
 
@@ -34,19 +37,63 @@ function eventToAnnotation(e: FeedbackEvent, i: number): VideoAnnotation {
 
 export function VideoReviewPage() {
   const navigate = useNavigate();
+  const { sessionId } = useParams();
   const { speak } = useSpeech();
   const events = useUploadStore((s) => s.events);
   const videoUrl = useUploadStore((s) => s.videoUrl);
   const blobUrl = useUploadStore((s) => s.blobUrl);
+  const storeSessionId = useUploadStore((s) => s.sessionId);
+  // The store holds the LAST upload; only trust it when this page shows that
+  // same session, otherwise an old archived record would play the new video.
+  const isArchived = !!sessionId && /^\d+$/.test(sessionId);
+  const storeMatches = !isArchived || (storeSessionId != null && String(storeSessionId) === sessionId);
+  // opened from the sessions list / after refresh: pull the archived events
+  const [fetched, setFetched] = useState<FeedbackEvent[] | null>(null);
+  const [notes, setNotes] = useState<any[]>([]);
+  const [session, setSession] = useState<any>(null);
+  const authUser = useAuthStore((s) => s.user);
 
   useEffect(() => {
     document.title = 'Video Review - DONUT';
     speak('Video Review page');
   }, []);
 
+  useEffect(() => {
+    if (!isArchived || (storeMatches && events.length > 0)) return;
+    getSessionEvents(sessionId!)
+      .then((d) => setFetched(d.events ?? []))
+      .catch(() => setFetched([]));
+  }, [sessionId, storeMatches, events.length]);
+
+  useEffect(() => {
+    if (!isArchived) return;
+    getSessionAnnotations(sessionId!)
+      .then((d) => setNotes(d.annotations ?? []))
+      .catch(() => setNotes([]));
+    getSession(sessionId!).then(setSession).catch(() => {});
+  }, [sessionId, isArchived]);
+
   // Real CV feedback from the uploaded clip; fall back to the demo sample.
-  const annotations = events.length > 0 ? events.map(eventToAnnotation) : sampleAnnotations;
-  const videoSrc = videoUrl || blobUrl || null;
+  const effective = storeMatches && events.length > 0 ? events : (fetched ?? []);
+  const annotations = useMemo(() => {
+    const evs = effective.length > 0 ? effective.map(eventToAnnotation) : sampleAnnotations;
+    const noteAnns = notes.map((n: any) => {
+      const sec = n.t_ms / 1000;
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(Math.floor(sec % 60)).padStart(2, '0');
+      return { id: `note-${n.id}`, timestamp: `${mm}:${ss}`, timestampSeconds: sec,
+               text: n.text, coach: n.author, type: n.kind } as VideoAnnotation;
+    });
+    return [...evs, ...noteAnns];
+  }, [effective, notes]);
+  let archived: string | null = null;
+  if (isArchived) {
+    try {
+      const token = JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.token || '';
+      archived = `/api/videos/${sessionId}?token=${encodeURIComponent(token)}`;
+    } catch { /* no token */ }
+  }
+  const videoSrc = storeMatches ? (videoUrl || blobUrl || archived || null) : archived;
 
   if (!videoSrc) {
     return (
@@ -69,11 +116,11 @@ export function VideoReviewPage() {
     <div>
       <VideoReview
         videoSrc={videoSrc}
-        athleteName="Alex Chen"
-        sessionName="Cane Sweep Technique"
-        date="2026-06-11"
+        athleteName={authUser?.full_name || 'Trainee'}
+        sessionName={session ? getTaskLabel(session.task_type) : 'Practice replay'}
+        date={session?.started_at ? formatDate(session.started_at) : ''}
         initialAnnotations={annotations}
-        onBack={() => navigate('/trainee/results/session-placeholder')}
+        onBack={() => navigate('/trainee/history')}
       />
     </div>
   );
