@@ -20,6 +20,7 @@ services:
       DB_PASSWORD: canecoach
       ENVIRONMENT: dev
       VIDEOS_DIR: /app/videos
+      SUPERVISOR_INVITE_CODE: DONUT-COACH-2026
     ports:
       - "5000:5000"
     volumes:

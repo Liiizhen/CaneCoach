@@ -24,9 +24,9 @@ export async function login(email: string, password: string, role: string) {
   }
 }
 
-export async function register(name: string, email: string, password: string, role: string) {
+export async function register(name: string, email: string, password: string, role: string, inviteCode?: string) {
   try {
-    const response = await api.post('/auth/register', { full_name: name, email, password, role });
+    const response = await api.post('/auth/register', { full_name: name, email, password, role, invite_code: inviteCode });
     return response.data;
   } catch (error) {
     // const user = role === 'supervisor' ? placeholderSupervisor : { ...placeholderUser, name, email };

@@ -12,16 +12,22 @@ as a clearly-marked stub for Yiyang.
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import os
+
 from app.services import access_control_service, auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+SUPERVISOR_INVITE_CODE = os.environ.get("SUPERVISOR_INVITE_CODE", "DONUT-COACH-2026")
 
 
 class RegisterRequest(BaseModel):
     full_name: str | None = None
     email: str  # TODO (Yiyang): validate format (pydantic EmailStr + email-validator)
     password: str
-    role: str = "trainee"  # trainee | supervisor | admin
+    role: str = "trainee"  # trainee | supervisor (admin is never self-service)
+    invite_code: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -31,6 +37,12 @@ class LoginRequest(BaseModel):
 
 @router.post("/register", status_code=201)
 def register(body: RegisterRequest):
+    if body.role not in ("trainee", "supervisor"):
+        raise HTTPException(status_code=400, detail="role must be trainee or supervisor")
+    if body.role == "supervisor" and body.invite_code != SUPERVISOR_INVITE_CODE:
+        # Supervisors see linked trainees' videos; that power needs an invite,
+        # not a radio button anyone can click.
+        raise HTTPException(status_code=403, detail="invalid supervisor invite code")
     try:
         return auth_service.register(body.email, body.password, body.role, body.full_name)
     except auth_service.EmailTaken:

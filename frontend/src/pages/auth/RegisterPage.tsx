@@ -14,6 +14,10 @@ const schema = z.object({
   email: z.string().email('Please enter a valid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
   role: z.enum(['trainee', 'supervisor']),
+  inviteCode: z.string().optional(),
+}).refine((d) => d.role !== 'supervisor' || (d.inviteCode && d.inviteCode.trim().length > 0), {
+  message: 'Supervisor accounts need an invite code',
+  path: ['inviteCode'],
 });
 
 type FormData = z.infer<typeof schema>;
@@ -28,7 +32,7 @@ export function RegisterPage() {
 
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', email: '', password: '', role: 'trainee' },
+    defaultValues: { name: '', email: '', password: '', role: 'trainee', inviteCode: '' },
   });
 
   const role = watch('role');
@@ -48,7 +52,7 @@ export function RegisterPage() {
   const onSubmit = async (data: FormData) => {
     setLoading(true);
     try {
-      await placeholderRegister(data.name, data.email, data.password, data.role);
+      await placeholderRegister(data.name, data.email, data.password, data.role, data.inviteCode);
       // const result = await placeholderRegister(data.name, data.email, data.password, data.role);
       // setAuth(result.user, result.token);
       speak('Account created successfully');
@@ -112,6 +116,14 @@ export function RegisterPage() {
               value={role}
               onChange={(v) => setValue('role', v as 'trainee' | 'supervisor')}
             />
+            {role === 'supervisor' && (
+              <Input
+                label="Supervisor Invite Code"
+                placeholder="Provided by your organisation"
+                {...register('inviteCode')}
+                error={errors.inviteCode?.message}
+              />
+            )}
             <Button type="submit" fullWidth loading={loading} data-announce="Create Account button">Create Account</Button>
             <p className="text-center text-sm text-[var(--color-text-muted)]">
               Already have an account?{' '}
