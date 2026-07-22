@@ -180,6 +180,23 @@ def delete_feedback_event(
     feedback_repository.delete_event(event_id)
 
 
+@router.patch("/annotations/{annotation_id}")
+def edit_annotation(
+    annotation_id: int,
+    body: AnnotationRequest,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    row = annotation_repository.get(annotation_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="annotation not found")
+    if row["author_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="only the author can edit a note")
+    if body.kind not in ("positive", "warning", "info"):
+        raise HTTPException(status_code=400, detail="invalid kind")
+    updated = annotation_repository.update(annotation_id, body.kind, body.text)
+    return {**updated, "author": user["full_name"]}
+
+
 @router.delete("/annotations/{annotation_id}", status_code=204)
 def delete_annotation(
     annotation_id: int,

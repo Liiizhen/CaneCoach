@@ -4,7 +4,7 @@ import { VideoReview } from '../../components/video/VideoReview';
 import { Spinner } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useAuthStore } from '../../stores/authStore';
-import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, deleteSessionAnnotation, deleteSessionEvent } from '../../lib/placeholderService';
+import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, editSessionAnnotation, deleteSessionAnnotation, deleteSessionEvent } from '../../lib/placeholderService';
 import { getTaskLabel } from '../../utils/session';
 import type { VideoAnnotation } from '../../types';
 
@@ -84,6 +84,13 @@ export function ReviewPage() {
       onDeleteNote={(id) => {
         deleteSessionAnnotation(id).catch(() => {});
         setNotes((prev) => prev.filter((n) => n.id !== id));
+      }}
+      onEditNote={async (id, kind, text) => {
+        const n = notes.find((x) => x.id === id);
+        try {
+          const updated = await editSessionAnnotation(id, n?.t_ms ?? 0, kind, text);
+          setNotes((prev) => prev.map((x) => (x.id === id ? updated : x)));
+        } catch { /* keep local state; next refresh reconciles */ }
       }}
       onDeleteEvent={(id) => {
         deleteSessionEvent(id).catch(() => {});

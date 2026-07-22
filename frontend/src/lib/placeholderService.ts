@@ -107,6 +107,11 @@ export async function deleteSessionEvent(eventId: number) {
   await api.delete(`/events/${eventId}`);
 }
 
+export async function editSessionAnnotation(annotationId: number, t_ms: number, kind: string, text: string) {
+  const response = await api.patch(`/annotations/${annotationId}`, { t_ms, kind, text });
+  return response.data;
+}
+
 export async function deleteSessionAnnotation(annotationId: number) {
   await api.delete(`/annotations/${annotationId}`);
 }

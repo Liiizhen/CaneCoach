@@ -62,3 +62,18 @@ def delete_by_session(session_id: int):
         conn.commit()
     finally:
         conn.close()
+
+
+def update(annotation_id: int, kind: str, text: str):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE annotations SET kind = %s, text = %s WHERE id = %s "
+                "RETURNING id, session_id, author_id, t_ms, kind, text, created_at;",
+                (kind, text, annotation_id))
+            row = cur.fetchone()
+        conn.commit()
+        return row
+    finally:
+        conn.close()

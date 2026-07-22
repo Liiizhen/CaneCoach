@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
-import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2 } from 'lucide-react';
+import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2, Pencil } from 'lucide-react';
 import { Button, Card } from '../ui';
 import type { VideoAnnotation } from '../../types';
 
@@ -27,9 +27,10 @@ interface VideoReviewProps {
   onAddNote?: (t_ms: number, kind: string, text: string) => Promise<VideoAnnotation | null>;
   onDeleteNote?: (annotationId: number) => void;
   onDeleteEvent?: (eventId: number) => void;   // curate away AI cues
+  onEditNote?: (annotationId: number, kind: string, text: string) => Promise<void> | void;
 }
 
-export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent }: VideoReviewProps) {
+export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent, onEditNote }: VideoReviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -160,6 +161,24 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
     setAnnotations([...annotations, newNote]);
     setNoteText('');
     setNoteType('positive');
+  };
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editType, setEditType] = useState<'positive' | 'warning' | 'info'>('info');
+
+  const startEdit = (ann: VideoAnnotation) => {
+    setEditingId(ann.id);
+    setEditText(ann.text);
+    setEditType(ann.type);
+  };
+
+  const saveEdit = async () => {
+    if (editingId == null || !editText.trim()) return;
+    const id = editingId;
+    await onEditNote?.(Number(id.slice(5)), editType, editText.trim());
+    setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim(), type: editType } : a));
+    setEditingId(null);
   };
 
   const handleDeleteAnnotation = (id: string) => {
@@ -350,10 +369,20 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           >
                             {ann.timestamp}
                           </button>
+                          {canAnnotate && ann.id.startsWith('note-') && (
+                          <button
+                            onClick={() => startEdit(ann)}
+                            className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-accent)] p-1"
+                            aria-label={`Edit note at ${ann.timestamp}`}
+                            data-announce={`Edit note at ${ann.timestamp}`}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          )}
                           {canAnnotate && (
                           <button
                             onClick={() => handleDeleteAnnotation(ann.id)}
-                            className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1"
+                            className={`${ann.id.startsWith('note-') ? '' : 'ml-auto '}text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1`}
                             aria-label={`Delete annotation at ${ann.timestamp}`}
                             data-announce={`Delete annotation at ${ann.timestamp}`}
                           >
@@ -361,8 +390,38 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           </button>
                           )}
                         </div>
-                        <p className="text-sm text-[var(--color-text-primary)] mt-1">{ann.text}</p>
-                        <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{ann.coach}</p>
+                        {editingId === ann.id ? (
+                          <div className="mt-2 flex flex-col gap-2">
+                            <div className="flex gap-1.5">
+                              {(['positive', 'warning', 'info'] as const).map((type) => (
+                                <button
+                                  key={type}
+                                  onClick={() => setEditType(type)}
+                                  className={`px-2 py-0.5 rounded text-xs font-medium ${editType === type ? `${typeColors[type].bg} ${typeColors[type].text}` : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)]'}`}
+                                  data-announce={`${type} note type`}
+                                >
+                                  {type}
+                                </button>
+                              ))}
+                            </div>
+                            <textarea
+                              value={editText}
+                              onChange={(e) => setEditText(e.target.value)}
+                              rows={2}
+                              className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded px-2 py-1.5 text-sm text-[var(--color-text-primary)] resize-none"
+                              aria-label="Edit note text"
+                            />
+                            <div className="flex gap-2">
+                              <Button size="sm" onClick={saveEdit} disabled={!editText.trim()} data-announce="Save note edit button">Save</Button>
+                              <Button size="sm" variant="secondary" onClick={() => setEditingId(null)} data-announce="Cancel note edit button">Cancel</Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-sm text-[var(--color-text-primary)] mt-1">{ann.text}</p>
+                            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{ann.coach}</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
