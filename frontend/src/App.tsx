@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { ScrollArrows } from './components/ui';
 import { NotificationContainer } from './components/ui/Notification';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 import { TraineeLayout } from './components/layout/TraineeLayout';
@@ -26,6 +27,8 @@ function AppContent() {
   useFocusAnnouncer();
 
   return (
+    <>
+    <ScrollArrows />
     <Routes>
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
@@ -53,6 +56,7 @@ function AppContent() {
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </>
   );
 }
 

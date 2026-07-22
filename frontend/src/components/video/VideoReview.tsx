@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
-import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2, Pencil } from 'lucide-react';
+import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2, Pencil, ChevronUp, ChevronDown } from 'lucide-react';
 import { Button, Card } from '../ui';
 import type { VideoAnnotation } from '../../types';
 
@@ -162,6 +162,21 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
     setAnnotations([...annotations, newNote]);
     setNoteText('');
     setNoteType('positive');
+  };
+
+  const [listUp, setListUp] = useState(false);
+  const [listDown, setListDown] = useState(false);
+
+  const updateListArrows = () => {
+    const el = annotListRef.current;
+    if (!el) return;
+    setListUp(el.scrollTop > 4);
+    setListDown(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+  };
+  useEffect(() => { updateListArrows(); }, [annotations]);
+
+  const scrollList = (dir: number) => {
+    annotListRef.current?.scrollBy({ top: dir * (annotListRef.current.clientHeight * 0.8), behavior: 'smooth' });
   };
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -349,12 +364,24 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
           )}
         </div>
 
-        <Card padding="none" className="flex flex-col max-h-[80vh]">
+        <Card padding="none" className="relative flex flex-col max-h-[80vh]">
           <div className="flex items-center justify-between px-6 pt-6 pb-3 shrink-0">
             <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">ANNOTATIONS</h2>
             <span className="text-xs text-[var(--color-text-muted)]">({annotations.length})</span>
           </div>
-          <div ref={annotListRef} className="flex-1 overflow-y-auto px-6 pb-6 min-h-0 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--color-bg-tertiary)] [&::-webkit-scrollbar-track]:bg-transparent">
+          {listUp && (
+            <button onClick={() => scrollList(-1)} aria-label="Scroll annotations up" data-announce="Scroll annotations up button"
+              className="absolute top-12 right-2 z-10 p-1.5 rounded-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-accent)] shadow">
+              <ChevronUp size={16} />
+            </button>
+          )}
+          {listDown && (
+            <button onClick={() => scrollList(1)} aria-label="Scroll annotations down" data-announce="Scroll annotations down button"
+              className="absolute bottom-2 right-2 z-10 p-1.5 rounded-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-accent)] shadow">
+              <ChevronDown size={16} />
+            </button>
+          )}
+          <div ref={annotListRef} onScroll={updateListArrows} className="flex-1 overflow-y-auto px-6 pb-6 min-h-0 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--color-bg-tertiary)] [&::-webkit-scrollbar-track]:bg-transparent">
             {annotations.length === 0 ? (
               <p className="text-sm text-[var(--color-text-muted)] text-center py-4">No annotations yet.</p>
             ) : (
