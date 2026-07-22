@@ -8,14 +8,17 @@ frames; per the session's task_type we run the sweep student (ONNX) or MediaPipe
 hand pipeline per frame and push back keypoints + spoken-cue events.
 """
 import os
+import shutil
 import tempfile
 import time
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
-from app.repositories import user_repository
+from app.repositories import annotation_repository, audit_repository, feedback_repository, session_repository, user_repository
 from app.services import access_control_service, auth_service, session_service
 from app.cv import pipeline
 from app.cv.guidance import FarGuidance, NearGuidance
@@ -23,27 +26,153 @@ from app.cv.guidance import FarGuidance, NearGuidance
 router = APIRouter(prefix="/api", tags=["feedback"])
 
 TASK_TYPES = {"hand", "sweep"}
+VIDEOS_DIR = os.environ.get("VIDEOS_DIR", "/app/videos")
 
 
 @router.post("/upload/video")
 async def upload_and_analyse(
+    request: Request,
     video: UploadFile = File(...),
     task_type: str = Form("sweep"),
+    session_id: int | None = Form(None),
+    analyse: bool = Form(True),
     user: dict = Depends(access_control_service.require_role("trainee")),
 ):
+    """Analyse an uploaded clip. With session_id the video attaches to that
+    existing session (live practice records client-side and archives on stop;
+    analyse=false because its events were already persisted by the WS)."""
     if task_type not in TASK_TYPES:
         raise HTTPException(status_code=400, detail="task_type must be 'hand' or 'sweep'")
+
+    if session_id is not None:
+        session = session_service.get_session(session_id)
+        if session is None or session["owner_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="not your session")
 
     suffix = os.path.splitext(video.filename or "clip.mp4")[1] or ".mp4"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
     try:
         tmp.write(await video.read())
         tmp.close()
-        events = pipeline.analyse_video(tmp.name, task_type)
-    finally:
-        os.unlink(tmp.name)
+        events = pipeline.analyse_video(tmp.name, task_type) if analyse else []
 
-    return {"task_type": task_type, "count": len(events), "events": events}
+        if session_id is None:
+            # standalone upload becomes its own (ended) session record
+            session = session_service.create_session(user["id"], task_type, source="upload")
+        session_repository.mark_ended(session["id"])
+        if analyse:
+            feedback_repository.delete_by_session(session["id"])   # replace, not stack
+            feedback_repository.bulk_insert(session["id"], events)
+
+        os.makedirs(VIDEOS_DIR, exist_ok=True)
+        shutil.move(tmp.name, os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}"))   # tmp fs -> volume: move, not rename
+    except Exception:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
+        raise
+
+    # <video> tags cannot send an Authorization header, so the playback URL
+    # carries the caller's token as a query param (same pattern as the live WS).
+    auth = request.headers.get("authorization", "")
+    token = auth.split(" ", 1)[1] if " " in auth else ""
+    return {"task_type": task_type, "count": len(events), "events": events,
+            "session_id": session["id"],
+            "video_url": f"/api/videos/{session['id']}?token={token}"}
+
+
+def _user_from_token(token: str):
+    payload = auth_service.decode_token(token)
+    return user_repository.get_by_id(int(payload["sub"])) if payload else None
+
+
+@router.get("/videos/{session_id}")
+def get_session_video(session_id: int, token: str = ""):
+    user = _user_from_token(token)
+    session = session_service.get_session(session_id)
+    if user is None or session is None:
+        raise HTTPException(status_code=404, detail="not found")
+    access_control_service.require_session_access(user, session, "video_read")
+    for name in os.listdir(VIDEOS_DIR) if os.path.isdir(VIDEOS_DIR) else []:
+        if os.path.splitext(name)[0] == str(session_id):
+            return FileResponse(os.path.join(VIDEOS_DIR, name))
+    raise HTTPException(status_code=404, detail="no video stored for this session")
+
+
+@router.get("/video-analysis/history")
+def video_analysis_history(user: dict = Depends(access_control_service.require_role("trainee"))):
+    """Record page history list: the user's ended sessions in the shape the
+    frontend's VideoAnalysisRecord expects."""
+    ended = [s for s in session_repository.list_by_owner(user["id"]) if s["status"] == "ended"]
+    viewed = audit_repository.sessions_viewed_by_supervisor([s["id"] for s in ended])
+    return [{
+        "id": str(s["id"]),
+        "date": s["started_at"].isoformat() if s.get("started_at") else "",
+        "taskType": s["task_type"],
+        "source": s.get("source") or "live",
+        "status": "reviewed" if s["id"] in viewed else "pending",
+    } for s in ended]
+
+
+@router.get("/sessions/{session_id}/events")
+def get_session_events(
+    session_id: int,
+    user: dict = Depends(access_control_service.get_current_user),
+):
+    session = session_service.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    access_control_service.require_session_access(user, session, "events_read")
+    return {"session_id": session_id, "task_type": session["task_type"],
+            "events": feedback_repository.list_by_session(session_id)}
+
+
+class AnnotationRequest(BaseModel):
+    t_ms: int
+    kind: str = "info"
+    text: str
+
+
+@router.get("/sessions/{session_id}/annotations")
+def list_annotations(
+    session_id: int,
+    user: dict = Depends(access_control_service.get_current_user),
+):
+    session = session_service.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    access_control_service.require_session_access(user, session, "annotations_read")
+    return {"session_id": session_id,
+            "annotations": annotation_repository.list_by_session(session_id)}
+
+
+@router.post("/sessions/{session_id}/annotations", status_code=201)
+def add_annotation(
+    session_id: int,
+    body: AnnotationRequest,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    """Coaching notes are supervisor-only; trainees read them, they don't write."""
+    session = session_service.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    access_control_service.require_session_access(user, session, "annotations_write")
+    if body.kind not in ("positive", "warning", "info"):
+        raise HTTPException(status_code=400, detail="invalid kind")
+    row = annotation_repository.create(session_id, user["id"], body.t_ms, body.kind, body.text)
+    return {**row, "author": user["full_name"]}
+
+
+@router.delete("/annotations/{annotation_id}", status_code=204)
+def delete_annotation(
+    annotation_id: int,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    row = annotation_repository.get(annotation_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="annotation not found")
+    if row["author_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="only the author can delete a note")
+    annotation_repository.delete(annotation_id)
 
 
 @router.websocket("/sessions/{session_id}/stream/ws")
@@ -71,6 +200,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     guide = FarGuidance() if task == "sweep" else NearGuidance()
     hand = pipeline.new_hand_landmarker() if task == "hand" else None
     t0 = time.monotonic()
+    fired = []                     # events of this live session -> persisted on disconnect
     try:
         while True:
             data = await ws.receive_bytes()
@@ -82,9 +212,16 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
                 out = pipeline.sweep_live_frame(frame, t, guide)
             else:
                 out = pipeline.hand_live_frame(frame, t, hand, guide)
+            for e in out.get("events") or []:
+                fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
+                              "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})
             await ws.send_json(out)
     except WebSocketDisconnect:
         pass
     finally:
         if hand is not None:
             hand.close()
+        try:
+            feedback_repository.bulk_insert(session_id, fired)
+        except Exception:
+            pass               # persistence must never crash the socket teardown

@@ -19,8 +19,11 @@ services:
       DB_USER: canecoach
       DB_PASSWORD: canecoach
       ENVIRONMENT: dev
+      VIDEOS_DIR: /app/videos
     ports:
       - "5000:5000"
+    volumes:
+      - backend_videos:/app/videos
     depends_on:
       - db
 
@@ -33,3 +36,4 @@ services:
 
 volumes:
   db_data:
+  backend_videos:

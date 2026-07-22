@@ -8,7 +8,7 @@ import { uploadVideo } from '../../lib/placeholderService';
 
 export function RecordUploadPage() {
   const navigate = useNavigate();
-  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setFile, setResult } = useUploadStore();
+  const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setFile, setResult, setSessionId } = useUploadStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
   const [error, setError] = useState('');
@@ -57,6 +57,7 @@ export function RecordUploadPage() {
       setProgress(100);
       const videoUrl = result.video_url ?? URL.createObjectURL(selectedFile);
       setResult(result.events, videoUrl, result.task_type);
+      setSessionId(result.session_id ?? null);
       setFile(selectedFile);
       setStatus('success');
       speak('Upload completed');
