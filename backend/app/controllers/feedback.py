@@ -65,7 +65,10 @@ async def upload_and_analyse(
             feedback_repository.bulk_insert(session["id"], events)
 
         os.makedirs(VIDEOS_DIR, exist_ok=True)
-        shutil.move(tmp.name, os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}"))   # tmp fs -> volume: move, not rename
+        for name in os.listdir(VIDEOS_DIR):
+            if os.path.splitext(name)[0] == str(session["id"]):   # re-upload with a new
+                os.unlink(os.path.join(VIDEOS_DIR, name))          # extension must not
+        shutil.move(tmp.name, os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}"))   # leave a stale twin
     except Exception:
         if os.path.exists(tmp.name):
             os.unlink(tmp.name)
