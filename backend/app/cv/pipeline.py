@@ -241,7 +241,7 @@ def _hand_events(video_path):
             H, W = f.shape[:2]
             pts = np.array([[p.x * W, p.y * H] for p in h], np.float32)
             # reject wrist-dragged-onto-cane mis-fits
-            if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 2.5:
+            if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
                 v = pts[17] - pts[5]
                 roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
                 if res.hand_world_landmarks:
@@ -298,7 +298,7 @@ def hand_live_frame(frame, t: float, hand, guide) -> dict:
         h = res.hand_landmarks[0]
         H, W = frame.shape[:2]
         pts = np.array([[p.x * W, p.y * H] for p in h], np.float32)
-        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 2.5:
+        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
             lm = [[round(p.x, 4), round(p.y, 4)] for p in h]
             v = pts[17] - pts[5]
             roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
