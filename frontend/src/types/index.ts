@@ -157,6 +157,7 @@ export interface ReviewListItem {
   task_type?: string;
   status: 'live' | 'other';
   started_at: string;
+  source?: 'live' | 'upload';
 }
 
 export interface SupervisorStats {

@@ -13,7 +13,8 @@ export function ReviewsPage() {
   const { speak } = useSpeech();
   const [data, setData] = useState<ReviewListItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [taskFilter, setTaskFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const { addNotification } = useNotificationStore();
@@ -49,34 +50,40 @@ export function ReviewsPage() {
   }, []);
 
   const traineeOptions = useMemo(() => {
-    const names = Array.from(new Set(data.map((r) => r.trainee_name)));
-    return [{ value: 'all', label: 'All Trainees' }, ...names.map((n) => ({ value: n, label: n }))];
+    // keyed by email: display names are not unique
+    const seen = new Map<string, string>();
+    data.forEach((r) => { if (!seen.has(r.trainee_email)) seen.set(r.trainee_email, r.trainee_name); });
+    return [{ value: 'all', label: 'All Trainees' },
+      ...Array.from(seen, ([email, name]) => ({ value: email, label: `${name} (${email})` }))];
   }, [data]);
 
   const [traineeFilter, setTraineeFilter] = useState('all');
 
   const filteredData = useMemo(() => {
     let list = data;
-    if (statusFilter !== 'all') {
-      list = list.filter((r) => r.status === statusFilter);
+    if (sourceFilter !== 'all') {
+      list = list.filter((r) => (r.source || 'live') === sourceFilter);
+    }
+    if (taskFilter !== 'all') {
+      list = list.filter((r) => r.task_type === taskFilter);
     }
     if (traineeFilter !== 'all') {
-      list = list.filter((r) => r.trainee_name === traineeFilter);
+      list = list.filter((r) => r.trainee_email === traineeFilter);
     }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter((r) => r.trainee_name.toLowerCase().includes(q) || r.trainee_email.toLowerCase().includes(q));
     }
     return list;
-  }, [data, statusFilter, traineeFilter, search]);
+  }, [data, sourceFilter, taskFilter, traineeFilter, search]);
 
   if (loading) return <Spinner size="lg" label="Loading reviews" />;
 
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Reviews</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">All trainee sessions</p>
+        <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Sessions</h1>
+        <p className="text-sm text-[var(--color-text-secondary)]">All trainee live practices and uploaded analyses</p>
       </div>
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -94,13 +101,23 @@ export function ReviewsPage() {
           <Filter size={16} className="text-[var(--color-text-muted)] shrink-0" />
           <Select
             options={[
-              { value: 'all', label: 'All Status' },
-              { value: 'live', label: 'Live' },
-              { value: 'other', label: 'Other' },
+              { value: 'all', label: 'All Types' },
+              { value: 'live', label: 'Live Practice' },
+              { value: 'upload', label: 'Uploaded Analysis' },
             ]}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-36"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="w-40"
+          />
+          <Select
+            options={[
+              { value: 'all', label: 'All Tasks' },
+              { value: 'sweep', label: getTaskLabel('sweep') },
+              { value: 'hand', label: getTaskLabel('hand') },
+            ]}
+            value={taskFilter}
+            onChange={(e) => setTaskFilter(e.target.value)}
+            className="w-48"
           />
           <Select
             options={traineeOptions}
@@ -132,6 +149,13 @@ export function ReviewsPage() {
                     }`}>
                     {getStatusLabel(session.status)}
                   </span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    (session.source || 'live') === 'upload'
+                      ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent)]'
+                      : 'bg-[var(--color-primary)]/10 text-[var(--color-primary)]'
+                  }`}>
+                    {(session.source || 'live') === 'upload' ? 'Uploaded Analysis' : 'Live Practice'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">
                   <span className="flex items-center gap-1">
@@ -147,11 +171,6 @@ export function ReviewsPage() {
                   {session.trainee_email && (
                     <span className="flex items-center gap-1">
                       {session.trainee_name}({session.trainee_email})
-                    </span>
-                  )}
-                  {session.id && (
-                    <span className="text-[var(--color-text-muted)]">
-                      #{String(session.id).slice(0, 8)}
                     </span>
                   )}
                 </div>

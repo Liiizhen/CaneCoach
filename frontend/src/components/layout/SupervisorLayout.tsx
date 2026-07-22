@@ -3,8 +3,8 @@ import { Navbar } from './Navbar';
 
 const navItems = [
   { path: '/supervisor/dashboard', label: 'Overview' },
-  { path: '/supervisor/reviews', label: 'Live Sessions' },
   { path: '/supervisor/trainees', label: 'Trainees' },
+  { path: '/supervisor/reviews', label: 'Sessions' },
   // { path: '/supervisor/progress', label: 'Reports' },
 ];
 
