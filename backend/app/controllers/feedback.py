@@ -321,6 +321,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     await ws.accept()
     guide = FarGuidance() if task == "sweep" else NearGuidance()
     hand = pipeline.new_hand_landmarker() if task == "hand" else None
+    hand_target = pipeline.HandTarget() if task == "hand" else None
     t0 = time.monotonic()
     fired = []                     # events of this live session -> persisted on disconnect
     try:
@@ -333,7 +334,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
             if task == "sweep":
                 out = pipeline.sweep_live_frame(frame, t, guide)
             else:
-                out = pipeline.hand_live_frame(frame, t, hand, guide)
+                out = pipeline.hand_live_frame(frame, t, hand, guide, hand_target)
             for e in out.get("events") or []:
                 fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
                               "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})

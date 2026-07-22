@@ -23,6 +23,7 @@ MODELS = Path(__file__).parent / "models"
 STUDENT = str(MODELS / "cane_body_student.onnx")   # v2: 12 kpts (+elbows, +shoulder edges)
 HAND21 = str(MODELS / "hand21.onnx")               # crop-level 21-kpt hand (roll analysis)
 HAND_TASK = str(MODELS / "hand_landmarker.task")
+CANE_GRIP = str(MODELS / "cane_grip.onnx")
 SIZE, CONF, VIS = 640, 0.25, 0.3
 HSIZE = 448                                        # hand21 input size
 # far-view wrist-rolling: knuckle-angle std inside a window (calibrated:
@@ -42,6 +43,14 @@ class FeedbackEvent:
 # ---- lazy singletons (models load once per process) ----
 _student = None
 _hand = None
+_cane = None
+
+
+def _get_cane():
+    global _cane
+    if _cane is None:
+        _cane = ort.InferenceSession(CANE_GRIP, providers=["CPUExecutionProvider"])
+    return _cane
 
 
 def _get_student():
@@ -59,7 +68,7 @@ def _get_hand():
         from mediapipe.tasks.python import vision
         _hand = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=mpp.BaseOptions(model_asset_path=HAND_TASK),
-            running_mode=vision.RunningMode.VIDEO, num_hands=1,
+            running_mode=vision.RunningMode.VIDEO, num_hands=2,
             min_hand_detection_confidence=0.4, min_tracking_confidence=0.3))
     return _hand
 
@@ -220,10 +229,58 @@ def _sweep_events(video_path):
     return events
 
 
+def _grip_point(frame):
+    """Cane grip (x, y) in frame pixels via the cane detector, or None."""
+    sess = _get_cane()
+    blob, scale, dx, dy = _letterbox(frame)
+    kp = _decode(sess.run(None, {sess.get_inputs()[0].name: blob})[0], scale, dx, dy, nk=2)
+    if kp is not None and kp[0, 2] >= 0.3:
+        return kp[0, :2]
+    return None
+
+
+class HandTarget:
+    """Locks hand analysis onto the cane-holding hand.
+
+    MediaPipe with num_hands=2 reports every hand it sees; without this the
+    VIDEO tracker happily follows the free hand for a whole clip. The cane
+    detector refreshes the grip position every `every` frames and the hand
+    whose palm sits closest to it wins; between refreshes selection sticks to
+    the previously chosen hand."""
+
+    PALM = [0, 5, 9, 13, 17]
+
+    def __init__(self, every: int = 10):
+        self.every = every
+        self.grip = None
+        self.last = None
+        self.i = 0
+
+    def pick(self, frame, hands_px):
+        if self.i % self.every == 0 or self.grip is None:
+            g = _grip_point(frame)
+            if g is not None:
+                self.grip = g
+        self.i += 1
+        if not hands_px:
+            return None
+        def centre(pts):
+            return pts[self.PALM].mean(axis=0)
+        if self.grip is not None:
+            idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.grip))))
+        elif self.last is not None:
+            idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.last))))
+        else:
+            idx = 0
+        self.last = centre(hands_px[idx])
+        return idx
+
+
 def _hand_events(video_path):
     import mediapipe as mp
-    hand = _get_hand()
+    hand = new_hand_landmarker()   # fresh: VIDEO mode is stateful and needs monotonic timestamps
     guide = NearGuidance()
+    target = HandTarget()
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
     events, fi = [], -1
@@ -236,21 +293,23 @@ def _hand_events(video_path):
         im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
         res = hand.detect_for_video(im, int(t * 1000))
         roll2d = palm3d = np.nan
-        if res.hand_landmarks:
-            h = res.hand_landmarks[0]
-            H, W = f.shape[:2]
-            pts = np.array([[p.x * W, p.y * H] for p in h], np.float32)
+        H, W = f.shape[:2]
+        hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
+        sel = target.pick(f, hands_px)
+        if sel is not None:
+            pts = hands_px[sel]
             # reject wrist-dragged-onto-cane mis-fits
             if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
                 v = pts[17] - pts[5]
                 roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-                if res.hand_world_landmarks:
-                    wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[0]], np.float32)
+                if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
+                    wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
                     n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
                     palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
         for e in guide.update(t, roll2d=roll2d, palm3d=palm3d):
             events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
     cap.release()
+    hand.close()
     return events
 
 
@@ -263,7 +322,7 @@ def new_hand_landmarker():
     from mediapipe.tasks.python import vision
     return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
         base_options=mpp.BaseOptions(model_asset_path=HAND_TASK),
-        running_mode=vision.RunningMode.VIDEO, num_hands=1,
+        running_mode=vision.RunningMode.VIDEO, num_hands=2,
         min_hand_detection_confidence=0.4, min_tracking_confidence=0.3))
 
 
@@ -287,23 +346,28 @@ def sweep_live_frame(frame, t: float, guide) -> dict:
             "events": events}
 
 
-def hand_live_frame(frame, t: float, hand, guide) -> dict:
-    """One hand frame -> normalized 21 landmarks + roll signals + events."""
+def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
+    """One hand frame -> normalized 21 landmarks + roll signals + events.
+
+    `target` (HandTarget) locks onto the cane-holding hand; without it the
+    first detected hand wins (old behaviour)."""
     import mediapipe as mp
     im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     res = hand.detect_for_video(im, int(t * 1000))
     roll2d = palm3d = np.nan
     lm = None
-    if res.hand_landmarks:
-        h = res.hand_landmarks[0]
-        H, W = frame.shape[:2]
-        pts = np.array([[p.x * W, p.y * H] for p in h], np.float32)
+    H, W = frame.shape[:2]
+    hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
+    sel = target.pick(frame, hands_px) if target is not None else (0 if hands_px else None)
+    if sel is not None:
+        h = res.hand_landmarks[sel]
+        pts = hands_px[sel]
         if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 3.0:   # 2.5 over-rejected genuine near-view hands (real ratios reach 2.9)
             lm = [[round(p.x, 4), round(p.y, 4)] for p in h]
             v = pts[17] - pts[5]
             roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-            if res.hand_world_landmarks:
-                wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[0]], np.float32)
+            if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
+                wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
                 n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
                 palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
     events = guide.update(t, roll2d=roll2d, palm3d=palm3d)
