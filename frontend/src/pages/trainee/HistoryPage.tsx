@@ -84,6 +84,7 @@ export function HistoryPage() {
               <Link
                 key={record.id}
                 to={`/trainee/video-review/${record.id}`}
+                state={{ from: '/trainee/history' }}
                 className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
                 data-announce={`${getUploadTaskLabel(record.taskType)} on ${formatDate(record.date)}`}
               >

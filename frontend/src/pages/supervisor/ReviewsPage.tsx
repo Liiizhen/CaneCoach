@@ -133,6 +133,7 @@ export function ReviewsPage() {
             <Link
               key={session.id}
               to={`/supervisor/review/${session.id}`}
+              state={{ from: '/supervisor/reviews' }}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`Session ${session.id}: ${getTaskLabel(session.task_type)}, ${getStatusLabel(session.status)}`}
             >

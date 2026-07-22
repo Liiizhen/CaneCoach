@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { VideoReview } from '../../components/video/VideoReview';
 import { Spinner } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
@@ -18,6 +18,7 @@ function fmt(sec: number) {
 
 export function ReviewPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { sessionId } = useParams<{ sessionId: string }>();
   const { speak } = useSpeech();
   const { user } = useAuthStore();
@@ -102,7 +103,7 @@ export function ReviewPage() {
         deleteSessionEvent(id).catch(() => {});
         setEvents((prev) => prev.filter((e) => e.id !== id));
       }}
-      onBack={() => navigate('/supervisor/reviews')}
+      onBack={() => navigate((location.state as any)?.from ?? '/supervisor/reviews')}
     />
   );
 }

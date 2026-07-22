@@ -93,7 +93,7 @@ export function SupervisorDashboardPage() {
                   <p className="text-sm font-medium text-[var(--color-text-primary)]">{review.traineeName}</p>
                   <p className="text-xs text-[var(--color-text-muted)]">{review.sessionName} · {review.date}</p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${review.sessionId}`)} data-announce={`Review session for ${review.traineeName}, ${review.sessionName} on ${review.date}`}>Review <ArrowRight size={14} /></Button>
+                <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${review.sessionId}`, { state: { from: '/supervisor/dashboard' } })} data-announce={`Review session for ${review.traineeName}, ${review.sessionName} on ${review.date}`}>Review <ArrowRight size={14} /></Button>
               </div>
             ))}
           </div>
@@ -223,7 +223,7 @@ export function SupervisorDashboardPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${s.id}`)} data-announce={`View Session ${s.id}`}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${s.id}`, { state: { from: '/supervisor/dashboard' } })} data-announce={`View Session ${s.id}`}>
                       View
                     </Button>
                   </div>

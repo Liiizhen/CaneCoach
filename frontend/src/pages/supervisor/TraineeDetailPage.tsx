@@ -87,6 +87,7 @@ export function TraineeDetailPage() {
             <Link
               key={session.id}
               to={`/supervisor/review/${session.id}`}
+              state={{ from: `/supervisor/trainee/${traineeId}` }}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`${getTaskLabel(session.task_type)} on ${formatDate(session.started_at)}`}
             >

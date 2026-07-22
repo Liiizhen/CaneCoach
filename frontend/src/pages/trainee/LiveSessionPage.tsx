@@ -400,7 +400,7 @@ export function LiveSessionPage() {
       
       speak('Session ended');
       addNotification({ type: 'success', message: 'Session ended successfully' });
-      navigate(`/trainee/video-review/${sid}`);   // straight to the archived replay
+      navigate(`/trainee/video-review/${sid}`, { state: { from: '/trainee/practice' } });   // straight to the archived replay
     } catch (err: any) {
       setMessage(err.message || 'Failed to stop session');
       speak(err.message || 'Failed to stop session');

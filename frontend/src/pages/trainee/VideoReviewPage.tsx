@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { VideoReview } from '../../components/video/VideoReview';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useUploadStore, type FeedbackEvent } from '../../stores/uploadStore';
@@ -37,6 +37,7 @@ function eventToAnnotation(e: FeedbackEvent, i: number): VideoAnnotation {
 
 export function VideoReviewPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { sessionId } = useParams();
   const { speak } = useSpeech();
   const events = useUploadStore((s) => s.events);
@@ -120,7 +121,7 @@ export function VideoReviewPage() {
         sessionName={session ? getTaskLabel(session.task_type) : 'Practice replay'}
         date={session?.started_at ? formatDate(session.started_at) : ''}
         initialAnnotations={annotations}
-        onBack={() => navigate('/trainee/history')}
+        onBack={() => navigate((location.state as any)?.from ?? '/trainee/history')}
       />
     </div>
   );

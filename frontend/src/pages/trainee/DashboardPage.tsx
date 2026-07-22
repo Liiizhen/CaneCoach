@@ -110,7 +110,7 @@ export function TraineeDashboardPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/video-review/${record.id}`)} data-announce={`View ${getUploadTaskLabel(record.taskType)} from ${formatDate(record.date)}`}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/video-review/${record.id}`, { state: { from: '/trainee/dashboard' } })} data-announce={`View ${getUploadTaskLabel(record.taskType)} from ${formatDate(record.date)}`}>
                     View
                   </Button>
                 </div>
