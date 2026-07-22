@@ -112,7 +112,6 @@ export function HistoryPage() {
                       <Calendar size={14} />
                       {formatDate(record.date)} · {formatTime(record.date)}
                     </span>
-                    <span className="text-[var(--color-text-muted)]">#{record.id}</span>
                     {record.coachName && <span>{record.coachName}</span>}
                   </div>
                 </div>

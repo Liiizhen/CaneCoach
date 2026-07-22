@@ -78,7 +78,7 @@ export function TraineeDashboardPage() {
       {/* ── RECENT VIDEO ANALYSIS ── */}
       <Card padding="lg">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT VIDEO ANALYSIS</h2>
+          <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT ANALYSIS</h2>
           <Link to="/trainee/record" className="text-sm text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] flex items-center gap-1" data-announce="View all video analysis link">
             View all <ArrowRight size={14} />
           </Link>

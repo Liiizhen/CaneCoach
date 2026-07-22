@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Calendar, ChevronRight, ChevronLeft, Clock } from 'lucide-react';
-import { Card, Button, Spinner } from '../../components/ui';
+import { Search, Calendar, ChevronRight, ChevronLeft, Clock, UserPlus } from 'lucide-react';
+import { Card, Button, Spinner, Modal, Input } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchAllTrainees } from '../../lib/placeholderService';
+import { fetchAllTrainees, linkTrainee } from '../../lib/placeholderService';
+import { useNotificationStore } from '../../stores/notificationStore';
 import type { TraineeSummary } from '../../types';
 import { formatDate, formatTime } from '../../utils/session';
 
@@ -15,6 +16,32 @@ export function TraineesPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkEmail, setLinkEmail] = useState('');
+  const [linking, setLinking] = useState(false);
+  const { addNotification } = useNotificationStore();
+
+  const submitLink = async () => {
+    if (!linkEmail.trim()) return;
+    setLinking(true);
+    try {
+      const t = await linkTrainee(linkEmail.trim());
+      setLinkOpen(false);
+      setLinkEmail('');
+      speak(`${t.full_name} linked`);
+      addNotification({ type: 'success', message: `${t.full_name} is now linked` });
+      setLoading(true);
+      fetchAllTrainees().then((d) => {
+        setData(d as unknown as TraineeSummary[]);
+        setLoading(false);
+      });
+    } catch (err: any) {
+      const detail = err.response?.data?.detail || err.message || 'Failed to link trainee';
+      addNotification({ type: 'error', message: detail });
+    } finally {
+      setLinking(false);
+    }
+  };
 
   useEffect(() => {
     document.title = 'Trainees - DONUT Supervisor';
@@ -45,9 +72,14 @@ export function TraineesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Trainees</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">All trainees overview</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Trainees</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">All trainees overview</p>
+        </div>
+        <Button onClick={() => setLinkOpen(true)} data-announce="Link new trainee button">
+          <UserPlus size={16} /> Link Trainee
+        </Button>
       </div>
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" />
@@ -131,6 +163,23 @@ export function TraineesPage() {
           </div>
         )}
       </Card>
+      <Modal isOpen={linkOpen} onClose={() => setLinkOpen(false)} title="Link a trainee" size="sm">
+        <p className="text-sm text-[var(--color-text-secondary)] mb-3">
+          Enter the email of an existing trainee account to link them to you.
+        </p>
+        <Input
+          type="email"
+          value={linkEmail}
+          onChange={(e) => setLinkEmail(e.target.value)}
+          placeholder="trainee@example.com"
+          aria-label="Trainee email"
+          onKeyDown={(e) => { if (e.key === 'Enter') submitLink(); }}
+        />
+        <div className="flex gap-3 mt-5">
+          <Button variant="secondary" fullWidth onClick={() => setLinkOpen(false)} data-announce="Cancel linking button">Cancel</Button>
+          <Button fullWidth onClick={submitLink} loading={linking} disabled={!linkEmail.trim()} data-announce="Confirm link trainee button">Link</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { uploadVideo } from '../../lib/placeholderService';
 export function RecordLivePage() {
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -33,10 +34,17 @@ export function RecordLivePage() {
     speak('Record page');
     initCamera();
     return () => {
-      stream?.getTracks().forEach((t) => t.stop());
+      stopCamera();      // via ref — `stream` state here is a stale closure
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
+
+  const stopCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setStream(null);
+    if (videoRef.current) videoRef.current.srcObject = null;
+  };
 
   const initCamera = async () => {
     try {
@@ -61,6 +69,7 @@ export function RecordLivePage() {
         audio: true
       });
 
+      streamRef.current = s;
       setStream(s);
       setCameraError(false);
       if (videoRef.current) {
@@ -98,6 +107,7 @@ export function RecordLivePage() {
     recorder.onstop = async () => {
       const blob = new Blob(chunksRef.current, { type: 'video/webm' });
       const file = new File([blob], 'recording.webm', { type: 'video/webm' });
+      stopCamera();      // preview is over; don't hold the camera through upload
       setVideoBlob(blob);
       setPhase('uploading');
       setUploadProgress(0);
@@ -228,7 +238,7 @@ export function RecordLivePage() {
                 <div className="w-6 h-6 rounded bg-[var(--color-danger)]" />
               </button>
             )}
-            <Button variant="ghost" onClick={() => { reset(); navigate('/trainee/record'); }} data-announce="Cancel button, Go back to recording options">Cancel</Button>
+            <Button variant="ghost" onClick={() => { stopCamera(); reset(); navigate('/trainee/record'); }} data-announce="Cancel button, Go back to recording options">Cancel</Button>
           </div>
         </Card>
       )}
