@@ -30,10 +30,11 @@ VIDEOS_DIR = os.environ.get("VIDEOS_DIR", "/app/videos")
 
 
 def _archive_thumbnail(video_path: str, session_id: int):
-    """Write {id}_thumb.jpg (middle frame) and return the clip duration in ms.
+    """Write {id}_thumb.jpg (true middle frame) and return duration in ms.
 
-    Streamed MediaRecorder webm often reports FRAME_COUNT=0, so fall back to a
-    grab() pass to count frames before seeking to the middle."""
+    Streamed MediaRecorder webm has no index: FRAME_COUNT reports 0 and
+    set(POS_FRAMES) silently lands back on frame 0, so count with grab() and
+    verify the position after seeking - walk frame by frame when seek lies."""
     try:
         cap = cv2.VideoCapture(video_path)
         fps = cap.get(cv2.CAP_PROP_FPS) or 0
@@ -42,30 +43,34 @@ def _archive_thumbnail(video_path: str, session_id: int):
             n = 0
             while cap.grab():
                 n += 1
-            cap.release()
-            cap = cv2.VideoCapture(video_path)
+        cap.release()
+        if n <= 0:
+            return None
+        target = n // 2
+
         ok, frame = False, None
-        if n > 0:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, n // 2)
+        cap = cv2.VideoCapture(video_path)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, target)
+        if int(cap.get(cv2.CAP_PROP_POS_FRAMES)) >= target > 0:   # seek actually worked
             ok, frame = cap.read()
-        if not ok:                                   # seek unsupported: walk there
+        if not ok:                                                # seek lied: walk there
             cap.release()
             cap = cv2.VideoCapture(video_path)
-            for _ in range(max(n // 2, 1)):
+            for _ in range(target):
                 if not cap.grab():
                     break
             ok, frame = cap.retrieve()
-            if not ok:
-                cap.release()
-                cap = cv2.VideoCapture(video_path)
-                ok, frame = cap.read()               # last resort: first frame
+        if not ok:                                                # last resort: first frame
+            cap.release()
+            cap = cv2.VideoCapture(video_path)
+            ok, frame = cap.read()
         if ok and frame is not None:
             h, w = frame.shape[:2]
             scale = 320.0 / max(w, 1)
             thumb = cv2.resize(frame, (320, max(int(h * scale), 1)))
             cv2.imwrite(os.path.join(VIDEOS_DIR, f"{session_id}_thumb.jpg"), thumb)
         cap.release()
-        return int(n / fps * 1000) if fps > 0 and n > 0 else None
+        return int(n / fps * 1000) if fps > 0 else None
     except Exception:
         return None                                  # a session without a thumb is fine
 
