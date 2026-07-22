@@ -30,6 +30,7 @@ CREATE TABLE sessions (
   status              TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live', 'ended')),
   consented_recording BOOLEAN NOT NULL DEFAULT FALSE,
   source              TEXT NOT NULL DEFAULT 'live' CHECK (source IN ('live', 'upload')),
+  duration_ms         INTEGER,
   started_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

@@ -16,6 +16,16 @@ export function TraineeDetailPage() {
   const [loading, setLoading] = useState(true);
   const [taskFilter, setTaskFilter] = useState('all');
 
+  const token = (() => {
+    try { return JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.token || ''; } catch { return ''; }
+  })();
+
+  const fmtDur = (ms?: number | null) => {
+    if (!ms) return null;
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
   useEffect(() => {
     // id-keyed on purpose: display names are not unique
     Promise.all([fetchSessions(), fetchAllTrainees()]).then(([allSessions, trainees]) => {
@@ -91,6 +101,12 @@ export function TraineeDetailPage() {
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`${getTaskLabel(session.task_type)} on ${formatDate(session.started_at)}`}
             >
+                <img
+                  src={`/api/videos/${session.id}/thumb?token=${encodeURIComponent(token)}`}
+                  alt=""
+                  className="w-20 h-12 rounded object-cover bg-[var(--color-bg-tertiary)] shrink-0"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 flex-wrap">
                   <strong className="text-[var(--color-text-primary)]">
@@ -127,6 +143,12 @@ export function TraineeDetailPage() {
                       {formatTime(session.started_at)}
                     </span>
                   )}
+                  {(session as any).duration_ms && (
+                    <span>{fmtDur((session as any).duration_ms)}</span>
+                  )}
+                  <span className="text-[var(--color-text-muted)]">
+                    {(session as any).cue_count > 0 ? `${(session as any).cue_count} cues` : 'clean run'}
+                  </span>
                 </div>
               </div>
               <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />

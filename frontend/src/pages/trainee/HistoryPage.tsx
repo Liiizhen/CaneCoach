@@ -36,6 +36,16 @@ export function HistoryPage() {
     return videoHistory.filter((l) => l.taskType === taskFilter);
   }, [videoHistory, taskFilter]);
 
+  const token = (() => {
+    try { return JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.token || ''; } catch { return ''; }
+  })();
+
+  const fmtDur = (ms?: number | null) => {
+    if (!ms) return null;
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
   const handleDelete = (e: React.MouseEvent, id: string) => {
     e.preventDefault();          // the row is a Link — don't navigate
     e.stopPropagation();
@@ -88,6 +98,12 @@ export function HistoryPage() {
                 className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
                 data-announce={`${getUploadTaskLabel(record.taskType)} on ${formatDate(record.date)}`}
               >
+                <img
+                  src={`/api/videos/${record.id}/thumb?token=${encodeURIComponent(token)}`}
+                  alt=""
+                  className="w-20 h-12 rounded object-cover bg-[var(--color-bg-tertiary)] shrink-0"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
+                />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-3 flex-wrap">
                     <strong className="text-[var(--color-text-primary)]">
@@ -112,6 +128,10 @@ export function HistoryPage() {
                     <span className="flex items-center gap-1">
                       <Calendar size={14} />
                       {formatDate(record.date)} · {formatTime(record.date)}
+                      {fmtDur((record as any).durationMs) && <> · {fmtDur((record as any).durationMs)}</>}
+                    </span>
+                    <span className="text-[var(--color-text-muted)]">
+                      {(record as any).cueCount > 0 ? `${(record as any).cueCount} cues` : 'clean run'}
                     </span>
                     {record.coachName && <span>{record.coachName}</span>}
                   </div>

@@ -17,6 +17,8 @@ def ensure_schema():
             cur.execute(
                 "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'live';")
             cur.execute(
+                "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS duration_ms INTEGER;")
+            cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS annotations (
                   id         SERIAL PRIMARY KEY,

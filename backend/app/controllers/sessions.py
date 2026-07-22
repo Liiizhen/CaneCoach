@@ -95,6 +95,6 @@ def delete_session(
     videos_dir = os.environ.get("VIDEOS_DIR", "/app/videos")
     if os.path.isdir(videos_dir):
         for name in os.listdir(videos_dir):
-            if os.path.splitext(name)[0] == str(session_id):
+            if os.path.splitext(name)[0] in (str(session_id), f"{session_id}_thumb"):
                 os.unlink(os.path.join(videos_dir, name))
     session_repository.delete(session_id)

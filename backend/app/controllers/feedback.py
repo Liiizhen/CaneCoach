@@ -29,6 +29,47 @@ TASK_TYPES = {"hand", "sweep"}
 VIDEOS_DIR = os.environ.get("VIDEOS_DIR", "/app/videos")
 
 
+def _archive_thumbnail(video_path: str, session_id: int):
+    """Write {id}_thumb.jpg (middle frame) and return the clip duration in ms.
+
+    Streamed MediaRecorder webm often reports FRAME_COUNT=0, so fall back to a
+    grab() pass to count frames before seeking to the middle."""
+    try:
+        cap = cv2.VideoCapture(video_path)
+        fps = cap.get(cv2.CAP_PROP_FPS) or 0
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if n <= 0:
+            n = 0
+            while cap.grab():
+                n += 1
+            cap.release()
+            cap = cv2.VideoCapture(video_path)
+        ok, frame = False, None
+        if n > 0:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, n // 2)
+            ok, frame = cap.read()
+        if not ok:                                   # seek unsupported: walk there
+            cap.release()
+            cap = cv2.VideoCapture(video_path)
+            for _ in range(max(n // 2, 1)):
+                if not cap.grab():
+                    break
+            ok, frame = cap.retrieve()
+            if not ok:
+                cap.release()
+                cap = cv2.VideoCapture(video_path)
+                ok, frame = cap.read()               # last resort: first frame
+        if ok and frame is not None:
+            h, w = frame.shape[:2]
+            scale = 320.0 / max(w, 1)
+            thumb = cv2.resize(frame, (320, max(int(h * scale), 1)))
+            cv2.imwrite(os.path.join(VIDEOS_DIR, f"{session_id}_thumb.jpg"), thumb)
+        cap.release()
+        return int(n / fps * 1000) if fps > 0 and n > 0 else None
+    except Exception:
+        return None                                  # a session without a thumb is fine
+
+
 @router.post("/upload/video")
 async def upload_and_analyse(
     request: Request,
@@ -66,9 +107,11 @@ async def upload_and_analyse(
 
         os.makedirs(VIDEOS_DIR, exist_ok=True)
         for name in os.listdir(VIDEOS_DIR):
-            if os.path.splitext(name)[0] == str(session["id"]):   # re-upload with a new
-                os.unlink(os.path.join(VIDEOS_DIR, name))          # extension must not
-        shutil.move(tmp.name, os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}"))   # leave a stale twin
+            if os.path.splitext(name)[0] in (str(session["id"]), f"{session['id']}_thumb"):
+                os.unlink(os.path.join(VIDEOS_DIR, name))   # re-upload leaves no stale twin/thumb
+        final_path = os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}")
+        shutil.move(tmp.name, final_path)   # tmp fs -> volume: move, not rename
+        session_repository.set_duration(session["id"], _archive_thumbnail(final_path, session["id"]))
     except Exception:
         if os.path.exists(tmp.name):
             os.unlink(tmp.name)
@@ -112,8 +155,26 @@ def video_analysis_history(user: dict = Depends(access_control_service.require_r
         "date": s["started_at"].isoformat() if s.get("started_at") else "",
         "taskType": s["task_type"],
         "source": s.get("source") or "live",
+        "durationMs": s.get("duration_ms"),
+        "cueCount": s.get("cue_count", 0),
         "status": "reviewed" if s["id"] in viewed else "pending",
     } for s in ended]
+
+
+@router.get("/videos/{session_id}/thumb")
+def get_session_thumb(session_id: int, token: str = ""):
+    user = _user_from_token(token)
+    session = session_service.get_session(session_id)
+    if user is None or session is None:
+        raise HTTPException(status_code=404, detail="not found")
+    # No audit here on purpose: list pages fetch thumbs in bulk, and a thumb
+    # load must not flip the "reviewed by supervisor" flag.
+    if not access_control_service.can_access_session(user, session):
+        raise HTTPException(status_code=403, detail="not allowed")
+    path = os.path.join(VIDEOS_DIR, f"{session_id}_thumb.jpg")
+    if os.path.exists(path):
+        return FileResponse(path)
+    raise HTTPException(status_code=404, detail="no thumbnail for this session")
 
 
 @router.get("/sessions/{session_id}/events")
