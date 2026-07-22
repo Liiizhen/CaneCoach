@@ -119,7 +119,7 @@ export function TraineesPage() {
           {paginated.map((trainee) => (
             <Link
               key={trainee.id}
-              to={`/supervisor/trainee/${encodeURIComponent(trainee.full_name)}`}
+              to={`/supervisor/trainee/${trainee.id}`}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`View details for ${trainee.full_name}`}
             >

@@ -49,7 +49,7 @@ function AppContent() {
         <Route path="review/:sessionId" element={<ReviewPage />} />
         <Route path="reviews" element={<ReviewsPage />} />
         <Route path="trainees" element={<TraineesPage />} />
-        <Route path="trainee/:traineeName" element={<TraineeDetailPage />} />
+        <Route path="trainee/:traineeId" element={<TraineeDetailPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

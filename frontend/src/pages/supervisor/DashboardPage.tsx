@@ -169,7 +169,7 @@ export function SupervisorDashboardPage() {
                     <p className="text-xs text-[var(--color-text-muted)] truncate">{trainee.email}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/trainee/${encodeURIComponent(trainee.full_name)}`)} data-announce={`View Trainee ${trainee.id}`}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/trainee/${trainee.id}`)} data-announce={`View Trainee ${trainee.id}`}>
                       View
                     </Button>
                   </div>

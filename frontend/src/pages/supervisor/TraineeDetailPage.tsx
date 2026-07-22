@@ -3,30 +3,33 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Calendar, ChevronRight, Clock, TrendingUp, ArrowLeft, Filter } from 'lucide-react';
 import { Card, StatCard, Spinner, Button, Select } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchSessions } from '../../lib/placeholderService';
+import { fetchSessions, fetchAllTrainees } from '../../lib/placeholderService';
 import { getTaskLabel, formatDate, formatTime } from '../../utils/session';
 import type { ReviewListItem } from '../../types';
 
 export function TraineeDetailPage() {
-  const { traineeName } = useParams<{ traineeName: string }>();
+  const { traineeId } = useParams<{ traineeId: string }>();
   const navigate = useNavigate();
   const { speak } = useSpeech();
   const [sessions, setSessions] = useState<ReviewListItem[]>([]);
+  const [traineeLabel, setTraineeLabel] = useState('Trainee');
   const [loading, setLoading] = useState(true);
   const [taskFilter, setTaskFilter] = useState('all');
 
-  const decodedName = decodeURIComponent(traineeName ?? '');
-
   useEffect(() => {
-    document.title = `${decodedName} - Cane Walking Analysis - DONUT`;
-    speak(`${decodedName}'s cane walking analysis`);
-    fetchSessions().then((allSessions) => {
+    // id-keyed on purpose: display names are not unique
+    Promise.all([fetchSessions(), fetchAllTrainees()]).then(([allSessions, trainees]) => {
       setSessions((allSessions as unknown as ReviewListItem[]).filter(
-        (s) => s.trainee_name === decodedName
+        (s: any) => String(s.owner_id) === traineeId
       ));
+      const t = (trainees as any[]).find((x) => String(x.id) === traineeId);
+      const label = t ? t.full_name : 'Trainee';
+      setTraineeLabel(label);
+      document.title = `${label} - Cane Walking Analysis - DONUT`;
+      speak(`${label}'s cane walking analysis`);
       setLoading(false);
     }).catch(() => setLoading(false));
-  }, [decodedName]);
+  }, [traineeId]);
 
   const taskOptions = useMemo(() => {
     if (!sessions.length) return [{ value: 'all', label: 'All Tasks' }];
@@ -53,7 +56,7 @@ export function TraineeDetailPage() {
           <ArrowLeft size={18} />
         </Button>
         <div>
-          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">{decodedName} · Cane Walking Analysis</h1>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">{traineeLabel} · Cane Walking Analysis</h1>
           <p className="text-sm text-[var(--color-text-secondary)]">Supervisor view</p>
         </div>
       </div>
