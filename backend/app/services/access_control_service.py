@@ -73,6 +73,10 @@ def can_access_session(user: dict, session: dict) -> bool:
 
 def require_session_access(user: dict, session: dict, action: str = "session_access") -> None:
     if can_access_session(user, session):
+        # Successful supervisor reads are audited too: they drive the
+        # "reviewed by supervisor" flag on the trainee's history.
+        if user["role"] == "supervisor":
+            audit_repository.create(user["id"], session["id"], action)
         return
     # Failed access matters in this app because sessions may later involve video.
     audit_repository.create(user["id"], session["id"], f"{action}_denied")

@@ -123,6 +123,7 @@ export interface VideoAnalysisRecord {
   date: string;
   sessionName: string;
   taskType: 'sweep' | 'hand';
+  source?: 'live' | 'upload';
   status: 'pending' | 'reviewed';
   coachName?: string;
   videoUrl?: string;

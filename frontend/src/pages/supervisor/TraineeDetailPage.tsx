@@ -1,10 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Calendar, ChevronRight, Clock, Target, Award, TrendingUp, ArrowLeft, Filter } from 'lucide-react';
+import { Calendar, ChevronRight, Clock, CheckCircle, ArrowLeft, Filter } from 'lucide-react';
 import { Card, StatCard, Spinner, Button, Select } from '../../components/ui';
-import { BarChartWrapper } from '../../components/charts/Chart';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchTraineeDetail, fetchSessions, fetchVideoAnalysisHistory } from '../../lib/placeholderService';
+import { fetchSessions } from '../../lib/placeholderService';
 import { getTaskLabel, getUploadTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
 import type { ReviewListItem, VideoAnalysisRecord } from '../../types';
 
@@ -12,7 +11,6 @@ export function TraineeDetailPage() {
   const { traineeName } = useParams<{ traineeName: string }>();
   const navigate = useNavigate();
   const { speak } = useSpeech();
-  const [data, setData] = useState<Awaited<ReturnType<typeof fetchTraineeDetail>> | null>(null);
   const [sessions, setSessions] = useState<ReviewListItem[]>([]);
   const [videoHistory, setVideoHistory] = useState<VideoAnalysisRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -24,15 +22,23 @@ export function TraineeDetailPage() {
   useEffect(() => {
     document.title = `${decodedName} - Cane Walking Analysis - DONUT`;
     speak(`${decodedName}'s cane walking analysis`);
-    Promise.all([fetchTraineeDetail(), fetchSessions(), fetchVideoAnalysisHistory()]).then(([progress, allSessions, history]) => {
-      setData(progress as unknown as Awaited<ReturnType<typeof fetchTraineeDetail>>);
+    fetchSessions().then((allSessions) => {
       const traineeSessions = (allSessions as unknown as ReviewListItem[]).filter(
         (s) => s.trainee_name === decodedName
       );
       setSessions(traineeSessions);
-      setVideoHistory(history as unknown as VideoAnalysisRecord[]);
+      setVideoHistory(traineeSessions
+        .filter((s: any) => s.status === 'ended')
+        .map((s: any) => ({
+          id: String(s.id),
+          date: s.started_at,
+          sessionName: getUploadTaskLabel(s.task_type),
+          taskType: s.task_type,
+          source: s.source || 'live',
+          status: 'pending',
+        })) as VideoAnalysisRecord[]);
       setLoading(false);
-    });
+    }).catch(() => setLoading(false));
   }, [decodedName]);
 
   const sessionTaskOptions = useMemo(() => {
@@ -57,13 +63,11 @@ export function TraineeDetailPage() {
     return videoHistory.filter((l) => l.taskType === videoTaskFilter);
   }, [videoHistory, videoTaskFilter]);
 
-  if (loading || !data) return <Spinner size="lg" label="Loading progress" />;
+  if (loading) return <Spinner size="lg" label="Loading progress" />;
 
   const stats = [
-    { label: 'Total Sessions', value: data.totalSessions, icon: <Calendar size={24} /> },
-    { label: 'Avg Cane Score', value: data.avgScore, icon: <Target size={24} /> },
-    { label: 'Best Session', value: data.bestSession, icon: <Award size={24} /> },
-    { label: 'Weekly Streak', value: `${data.weeklyStreak} wk`, icon: <TrendingUp size={24} /> },
+    { label: 'Total Sessions', value: sessions.length, icon: <Calendar size={24} /> },
+    { label: 'Analysed Recordings', value: videoHistory.length, icon: <CheckCircle size={24} /> },
   ];
 
   return (
@@ -79,30 +83,11 @@ export function TraineeDetailPage() {
       </div>
 
       {/* ── Stats cards ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-2 gap-4">
         {stats.map((s) => (
           <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} />
         ))}
       </div>
-
-      {/* ── BY TASK TYPE ── */}
-      <Card padding="lg">
-        <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">BY TASK TYPE</h2>
-        <BarChartWrapper
-          data={data.byTaskType as unknown as Record<string, unknown>[]}
-          xKey="name"
-          bars={[{ dataKey: 'score', color: 'var(--color-accent)', name: 'Avg Score' }]}
-          description="Average score by task type"
-          height={300}
-          layout="horizontal"
-          barColorAccessor={(entry) => {
-            const score = entry.score as number;
-            if (score >= 85) return 'var(--color-success)';
-            if (score >= 75) return 'var(--color-warning)';
-            return 'var(--color-danger)';
-          }}
-        />
-      </Card>
 
       {/* ── Session Log (Live Sessions) ── */}
       <Card padding="lg">
@@ -185,7 +170,7 @@ export function TraineeDetailPage() {
               key={record.id}
               to={`/supervisor/review/${record.id}`}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
-              data-announce={`${record.sessionName}: ${getTaskLabel(record.taskType)}`}
+              data-announce={`${record.sessionName} on ${formatDate(record.date)}`}
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 flex-wrap">

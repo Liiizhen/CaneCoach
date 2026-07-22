@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, ChevronRight, Clock } from 'lucide-react';
+import { Calendar, ChevronRight, Clock, Trash2 } from 'lucide-react';
 import { Search, Filter } from 'lucide-react';
-import { Card, Spinner, Select } from '../../components/ui';
+import { Card, Spinner, Select, Modal, Button } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchAllReviews } from '../../lib/placeholderService';
+import { fetchAllReviews, deleteSession } from '../../lib/placeholderService';
+import { useNotificationStore } from '../../stores/notificationStore';
 import type { ReviewListItem } from '../../types';
 import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
 
@@ -14,6 +15,29 @@ export function ReviewsPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+  const { addNotification } = useNotificationStore();
+
+  const handleDelete = (e: React.MouseEvent, id: number) => {
+    e.preventDefault();          // the row is a Link — don't navigate
+    e.stopPropagation();
+    setPendingDelete(id);
+    speak('Confirm session deletion');
+  };
+
+  const confirmDelete = async () => {
+    if (pendingDelete == null) return;
+    const id = pendingDelete;
+    setPendingDelete(null);
+    try {
+      await deleteSession(id);
+      setData((prev) => prev.filter((x: any) => x.id !== id));
+      speak('Session deleted');
+      addNotification({ type: 'success', message: 'Session deleted' });
+    } catch (err: any) {
+      addNotification({ type: 'error', message: err.message || 'Failed to delete session' });
+    }
+  };
 
   useEffect(() => {
     document.title = 'Reviews - DONUT Supervisor';
@@ -132,11 +156,28 @@ export function ReviewsPage() {
                   )}
                 </div>
               </div>
+              <button
+                onClick={(e) => handleDelete(e, session.id as unknown as number)}
+                aria-label={`Delete session ${session.id}`}
+                data-announce={`Delete session ${session.id} button`}
+                className="p-2 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 transition-colors shrink-0"
+              >
+                <Trash2 size={18} />
+              </button>
               <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
             </Link>
           ))}
         </div>
       </Card>
+      <Modal isOpen={pendingDelete != null} onClose={() => setPendingDelete(null)} title="Delete session" size="sm">
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          This will permanently remove the trainee's session, its feedback history and any stored video. This cannot be undone.
+        </p>
+        <div className="flex gap-3 mt-5">
+          <Button variant="secondary" fullWidth onClick={() => setPendingDelete(null)} data-announce="Cancel deletion button">Cancel</Button>
+          <Button variant="danger" fullWidth onClick={confirmDelete} data-announce="Confirm deletion button">Delete</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

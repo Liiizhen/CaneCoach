@@ -1,20 +1,20 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Calendar, Target, Award, TrendingUp, Play, Plus, ArrowRight } from 'lucide-react';
+import { Calendar, CheckCircle, Play, Plus, ArrowRight } from 'lucide-react';
 import { Card, StatCard, Button, Spinner } from '../../components/ui';
-import { BarChartWrapper } from '../../components/charts/Chart';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchTraineeDashboard, fetchSessions, fetchVideoAnalysisHistory } from '../../lib/placeholderService';
-import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, getUploadTaskLabel } from '../../utils/session';
+import { fetchSessions, fetchVideoAnalysisHistory } from '../../lib/placeholderService';
+import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime, getUploadTaskLabel } from '../../utils/session';
 import type { VideoAnalysisRecord } from '../../types';
 
 export function TraineeDashboardPage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { speak } = useSpeech();
-  const [data, setData] = useState<Awaited<ReturnType<typeof fetchTraineeDashboard>> | null>(null);
   const [recentSessions, setRecentSessions] = useState<any[]>([]);
+  const [sessionCount, setSessionCount] = useState(0);
+  const [historyCount, setHistoryCount] = useState(0);
   const [videoHistory, setVideoHistory] = useState<VideoAnalysisRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -23,13 +23,13 @@ export function TraineeDashboardPage() {
 
     const loadData = async () => {
       try {
-        const [progress, sessions, history] = await Promise.all([
-          fetchTraineeDashboard(),
+        const [sessions, history] = await Promise.all([
           fetchSessions(),
           fetchVideoAnalysisHistory(),
         ]);
 
-        setData(progress as unknown as Awaited<ReturnType<typeof fetchTraineeDashboard>>);
+        setSessionCount((sessions as any[]).length);
+        setHistoryCount((history as any[]).length);
 
         const sortedSessions = (sessions as any[]).sort((a: any, b: any) => {
           const dateA = new Date(a.started_at || a.created_at);
@@ -52,13 +52,11 @@ export function TraineeDashboardPage() {
     loadData();
   }, []);
 
-  if (loading || !data) return <Spinner size="lg" label="Loading dashboard" />;
+  if (loading) return <Spinner size="lg" label="Loading dashboard" />;
 
   const stats = [
-    { label: 'Total Sessions', value: data.totalSessions, icon: <Calendar size={24} /> },
-    { label: 'Avg Cane Score', value: data.avgScore, icon: <Target size={24} /> },
-    { label: 'Best Session', value: data.bestSession, icon: <Award size={24} /> },
-    { label: 'Weekly Streak', value: `${data.weeklyStreak} wk`, icon: <TrendingUp size={24} /> },
+    { label: 'Total Sessions', value: sessionCount, icon: <Calendar size={24} /> },
+    { label: 'Analysed Recordings', value: historyCount, icon: <CheckCircle size={24} /> },
   ];
 
   return (
@@ -69,7 +67,7 @@ export function TraineeDashboardPage() {
           <p className="text-sm text-[var(--color-text-secondary)]">{new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
         </div>
         <div className="flex gap-2 shrink-0">
-          <Button variant="primary" size="sm" onClick={() => navigate('/trainee/session/new')} data-announce="Start Practice button">
+          <Button variant="primary" size="sm" onClick={() => navigate('/trainee/practice')} data-announce="Start Practice button">
             <Play size={16} /> Start Practice
           </Button>
           <Button variant="secondary" size="sm" onClick={() => navigate('/trainee/record')} data-announce="Record or Upload button">
@@ -79,36 +77,17 @@ export function TraineeDashboardPage() {
       </div>
 
       {/* ── Stats cards ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {stats.map((s) => (
           <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} />
         ))}
       </div>
 
-      {/* ── BY TASK TYPE ── */}
-      <Card padding="lg">
-        <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-4">BY TASK TYPE</h2>
-        <BarChartWrapper
-          data={data.byTaskType as unknown as Record<string, unknown>[]}
-          xKey="name"
-          bars={[{ dataKey: 'score', color: 'var(--color-accent)', name: 'Avg Score' }]}
-          description="Average score by task type"
-          height={300}
-          layout="horizontal"
-          barColorAccessor={(entry) => {
-            const score = entry.score as number;
-            if (score >= 85) return 'var(--color-success)';
-            if (score >= 75) return 'var(--color-warning)';
-            return 'var(--color-danger)';
-          }}
-        />
-      </Card>
-
       {/* ── RECENT SESSIONS ── */}
       <Card padding="lg">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">RECENT SESSIONS</h2>
-          <Link to="/trainee/sessions" className="text-sm text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] flex items-center gap-1" data-announce="View all sessions link">
+          <Link to="/trainee/history" className="text-sm text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] flex items-center gap-1" data-announce="View all sessions link">
             View all <ArrowRight size={14} />
           </Link>
         </div>
@@ -138,7 +117,7 @@ export function TraineeDashboardPage() {
                   <p className="text-xs text-[var(--color-text-muted)] truncate">Session #{String(s.id).slice(0, 8)}</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/live/${s.id}`)} data-announce={`View Session ${s.id}`}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(s.status === 'ended' ? `/trainee/video-review/${s.id}` : `/trainee/live/${s.id}`)} data-announce={`View Session ${s.id}`}>
                     View
                   </Button>
                 </div>
@@ -166,7 +145,7 @@ export function TraineeDashboardPage() {
               <div key={record.id} className="border-t border-[var(--color-border)] px-6 py-4 grid grid-cols-[1fr_auto] gap-4">
                 <div className="flex flex-col gap-1.5 min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{record.sessionName}</span>
+                    <span className="text-sm font-medium text-[var(--color-text-primary)]">{getUploadTaskLabel(record.taskType)}</span>
                     <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getStatusTone(record.status) === 'success'
                         ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
                         : getStatusTone(record.status) === 'warning'
@@ -177,11 +156,11 @@ export function TraineeDashboardPage() {
                     </span>
                   </div>
                   <span className="text-xs text-[var(--color-text-secondary)]">
-                    {formatDate(record.date)} · {getUploadTaskLabel(record.taskType)}
+                    {formatDate(record.date)} · {formatTime(record.date)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/results/${record.id}`)} data-announce={`View ${record.sessionName}`}>
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/trainee/video-review/${record.id}`)} data-announce={`View ${getUploadTaskLabel(record.taskType)} from ${formatDate(record.date)}`}>
                     View
                   </Button>
                 </div>
