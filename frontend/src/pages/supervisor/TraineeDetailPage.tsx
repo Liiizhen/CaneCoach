@@ -99,6 +99,13 @@ export function TraineeDetailPage() {
                   }`}>
                     {((session as any).source || 'live') === 'upload' ? 'Uploaded Analysis' : 'Live Practice'}
                   </span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    (session as any).reviewed
+                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                      : 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
+                  }`}>
+                    {(session as any).reviewed ? 'Reviewed' : 'Not reviewed'}
+                  </span>
                   {session.status === 'live' && (
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--color-success)]/10 text-[var(--color-success)]">
                       Live now

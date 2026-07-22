@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 import os
 
-from app.repositories import feedback_repository, session_repository, user_repository
+from app.repositories import audit_repository, feedback_repository, session_repository, user_repository
 from app.services import access_control_service, session_service
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -32,7 +32,11 @@ def create_session(
 
 @router.get("")
 def list_sessions(user: dict = Depends(access_control_service.get_current_user)):
-    return session_service.list_sessions_for_user(user)
+    sessions = session_service.list_sessions_for_user(user)
+    if user["role"] == "supervisor":
+        viewed = audit_repository.sessions_viewed_by_supervisor([s["id"] for s in sessions])
+        sessions = [{**s, "reviewed": s["id"] in viewed} for s in sessions]
+    return sessions
 
 
 @router.get("/{session_id}")

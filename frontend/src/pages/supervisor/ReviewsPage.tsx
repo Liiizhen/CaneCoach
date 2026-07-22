@@ -156,6 +156,13 @@ export function ReviewsPage() {
                   }`}>
                     {(session.source || 'live') === 'upload' ? 'Uploaded Analysis' : 'Live Practice'}
                   </span>
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    (session as any).reviewed
+                      ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'
+                      : 'bg-[var(--color-warning)]/10 text-[var(--color-warning)]'
+                  }`}>
+                    {(session as any).reviewed ? 'Reviewed' : 'Not reviewed'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">
                   <span className="flex items-center gap-1">
