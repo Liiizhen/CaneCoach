@@ -28,9 +28,10 @@ interface VideoReviewProps {
   onDeleteNote?: (annotationId: number) => void;
   onDeleteEvent?: (eventId: number) => void;   // curate away AI cues
   onEditNote?: (annotationId: number, kind: string, text: string) => Promise<void> | void;
+  onEditEvent?: (eventId: number, text: string) => Promise<void> | void;
 }
 
-export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent, onEditNote }: VideoReviewProps) {
+export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent, onEditNote, onEditEvent }: VideoReviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -176,8 +177,13 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
   const saveEdit = async () => {
     if (editingId == null || !editText.trim()) return;
     const id = editingId;
-    await onEditNote?.(Number(id.slice(5)), editType, editText.trim());
-    setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim(), type: editType } : a));
+    if (id.startsWith('note-')) {
+      await onEditNote?.(Number(id.slice(5)), editType, editText.trim());
+      setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim(), type: editType } : a));
+    } else if (id.startsWith('ev-')) {
+      await onEditEvent?.(Number(id.slice(3)), editText.trim());
+      setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim() } : a));
+    }
     setEditingId(null);
   };
 
@@ -369,7 +375,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           >
                             {ann.timestamp}
                           </button>
-                          {canAnnotate && ann.id.startsWith('note-') && (
+                          {canAnnotate && (
                           <button
                             onClick={() => startEdit(ann)}
                             className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-accent)] p-1"
@@ -382,7 +388,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           {canAnnotate && (
                           <button
                             onClick={() => handleDeleteAnnotation(ann.id)}
-                            className={`${ann.id.startsWith('note-') ? '' : 'ml-auto '}text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1`}
+                            className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1"
                             aria-label={`Delete annotation at ${ann.timestamp}`}
                             data-announce={`Delete annotation at ${ann.timestamp}`}
                           >
@@ -392,6 +398,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                         </div>
                         {editingId === ann.id ? (
                           <div className="mt-2 flex flex-col gap-2">
+                            {editingId?.startsWith('note-') && (
                             <div className="flex gap-1.5">
                               {(['positive', 'warning', 'info'] as const).map((type) => (
                                 <button
@@ -404,6 +411,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                                 </button>
                               ))}
                             </div>
+                            )}
                             <textarea
                               value={editText}
                               onChange={(e) => setEditText(e.target.value)}

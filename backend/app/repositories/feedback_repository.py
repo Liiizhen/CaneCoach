@@ -105,3 +105,18 @@ def delete_event(event_id: int):
         conn.commit()
     finally:
         conn.close()
+
+
+def update_event_cue(event_id: int, cue: str):
+    conn = get_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE feedback_events SET cue = %s WHERE id = %s "
+                "RETURNING id, session_id, kind, cue, value, confidence, t_ms;",
+                (cue, event_id))
+            row = cur.fetchone()
+        conn.commit()
+        return row
+    finally:
+        conn.close()

@@ -165,6 +165,27 @@ def add_annotation(
     return {**row, "author": user["full_name"]}
 
 
+class EventEditRequest(BaseModel):
+    cue: str
+
+
+@router.patch("/events/{event_id}")
+def edit_feedback_event(
+    event_id: int,
+    body: EventEditRequest,
+    user: dict = Depends(access_control_service.require_role("supervisor")),
+):
+    """Supervisors may reword an AI cue; the kind/value/timing stay untouched."""
+    event = feedback_repository.get_event(event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="event not found")
+    session = session_service.get_session(event["session_id"])
+    access_control_service.require_session_access(user, session, "events_edit")
+    if not body.cue.strip():
+        raise HTTPException(status_code=400, detail="cue must not be empty")
+    return feedback_repository.update_event_cue(event_id, body.cue.strip())
+
+
 @router.delete("/events/{event_id}", status_code=204)
 def delete_feedback_event(
     event_id: int,

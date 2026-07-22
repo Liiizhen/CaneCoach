@@ -4,8 +4,8 @@ import { VideoReview } from '../../components/video/VideoReview';
 import { Spinner } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
 import { useAuthStore } from '../../stores/authStore';
-import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, editSessionAnnotation, deleteSessionAnnotation, deleteSessionEvent } from '../../lib/placeholderService';
-import { getTaskLabel } from '../../utils/session';
+import { getSession, getSessionEvents, getSessionAnnotations, addSessionAnnotation, editSessionAnnotation, deleteSessionAnnotation, deleteSessionEvent, editSessionEvent } from '../../lib/placeholderService';
+import { getTaskLabel, formatDate } from '../../utils/session';
 import type { VideoAnnotation } from '../../types';
 
 const INFO_KINDS = new Set(['speed', 'rhythm']);
@@ -68,7 +68,7 @@ export function ReviewPage() {
       videoSrc={videoSrc}
       athleteName={session.trainee_name || 'Trainee'}
       sessionName={getTaskLabel(session.task_type)}
-      date={session.started_at}
+      date={session.started_at ? formatDate(session.started_at) : ''}
       coachName={user?.full_name || 'Coach'}
       initialAnnotations={annotations}
       canAnnotate
@@ -91,6 +91,12 @@ export function ReviewPage() {
           const updated = await editSessionAnnotation(id, n?.t_ms ?? 0, kind, text);
           setNotes((prev) => prev.map((x) => (x.id === id ? updated : x)));
         } catch { /* keep local state; next refresh reconciles */ }
+      }}
+      onEditEvent={async (id, cue) => {
+        try {
+          const updated = await editSessionEvent(id, cue);
+          setEvents((prev) => prev.map((e) => (e.id === id ? updated : e)));
+        } catch { /* next refresh reconciles */ }
       }}
       onDeleteEvent={(id) => {
         deleteSessionEvent(id).catch(() => {});
