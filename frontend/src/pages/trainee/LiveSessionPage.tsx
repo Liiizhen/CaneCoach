@@ -4,15 +4,23 @@ import { Radio, Square, Volume2, Mic, MicOff, Camera as CameraIcon, CameraOff } 
 import { Button, Card } from '../../components/ui';
 import { useNotificationStore } from '../../stores/notificationStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { getSession, startStream, stopStream } from '../../lib/placeholderService';
+import { getSession, createSession, startStream, stopStream, uploadSessionRecording } from '../../lib/placeholderService';
 import { getTaskLabel, getStatusLabel, getStatusTone } from '../../utils/session';
 
 export function LiveSessionPage() {
-  const { sessionId } = useParams();
+  // With a :sessionId param this is the classic live page; without one it is the
+  // Practice tab: pick a task, and the session is only created on Start (so
+  // abandoned visits leave no zombie sessions behind).
+  const { sessionId: routeSessionId } = useParams();
+  const sessionIdRef = useRef<string | null>(routeSessionId ?? null);
+  const [taskType, setTaskType] = useState<'sweep' | 'hand'>('sweep');
   const navigate = useNavigate();
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const drawRafRef = useRef<number | null>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameTimerRef = useRef<number | null>(null);
@@ -33,24 +41,14 @@ export function LiveSessionPage() {
   // Real-time cues pushed by the CV WebSocket while streaming.
   const [liveEvents, setLiveEvents] = useState<{ t: number; kind: string; cue: string }[]>([]);
   const [liveSignal, setLiveSignal] = useState('');
+  const [liveRoll, setLiveRoll] = useState<number | null>(null);   // hand mode gauge
+  const ROLL_LIMIT = 45;   // matches NearGuidance R_BAD
 
-  const [feedback] = useState([
-    {
-      type: 'Design placeholder',
-      spokenMessage: 'A little wider.',
-      screenReaderMessage: 'Example cue for sweep width feedback.'
-    },
-    {
-      type: 'Design placeholder',
-      spokenMessage: 'Slow down.',
-      screenReaderMessage: 'Example cue for sweep cadence feedback.'
-    }
-  ]);
 
   useEffect(() => {
-    document.title = 'Live Session - DONUT';
-    speak('Live session page');
-    loadSession();
+    document.title = routeSessionId ? 'Live Session - DONUT' : 'Practice - DONUT';
+    speak(routeSessionId ? 'Live session page' : 'Practice page');
+    if (routeSessionId) loadSession();
     // Camera is only opened while streaming (privacy): started in
     // handleStartStream, released in stopCamera on stop/disconnect/unmount.
 
@@ -61,7 +59,20 @@ export function LiveSessionPage() {
       }
       stopCamera();      // via ref — state here is a stale closure
     };
-  }, [sessionId]);
+  }, [routeSessionId]);
+
+  const stopRecording = (): Promise<Blob | null> =>
+    new Promise((resolve) => {
+      if (drawRafRef.current != null) {
+        cancelAnimationFrame(drawRafRef.current);
+        drawRafRef.current = null;
+      }
+      const rec = recorderRef.current;
+      recorderRef.current = null;
+      if (!rec || rec.state === 'inactive') { resolve(null); return; }
+      rec.onstop = () => resolve(chunksRef.current.length ? new Blob(chunksRef.current, { type: 'video/webm' }) : null);
+      rec.stop();
+    });
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -74,13 +85,7 @@ export function LiveSessionPage() {
 
   const loadSession = async () => {
     try {
-      if (!sessionId) {
-        setMessage('Session ID is missing');
-        speak('Session ID is missing');
-        return;
-      }
-
-      const data = await getSession(sessionId);
+      const data = await getSession(routeSessionId!);
       setSession(data);
     } catch (err: any) {
       setMessage(err.message || 'Failed to load session');
@@ -229,15 +234,14 @@ export function LiveSessionPage() {
     if (ctx && overlayRef.current) ctx.clearRect(0, 0, overlayRef.current.width, overlayRef.current.height);
   };
 
-  const connectLiveStream = async () => {
-    if (!sessionId) throw new Error('Session ID is missing');
+  const connectLiveStream = async (sid: string) => {
     let token = '';
     try {
       token = JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.token || '';
     } catch { /* no token -> server closes with 4401 */ }
 
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${window.location.host}/api/sessions/${sessionId}/stream/ws?token=${encodeURIComponent(token)}`);
+    const ws = new WebSocket(`${proto}://${window.location.host}/api/sessions/${sid}/stream/ws?token=${encodeURIComponent(token)}`);
     ws.binaryType = 'arraybuffer';
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
@@ -251,7 +255,10 @@ export function LiveSessionPage() {
         const d = JSON.parse(ev.data);
         drawOverlay(d);
         if (d.task === 'sweep') setLiveSignal(d.angle != null ? `cane angle ${d.angle > 0 ? '+' : ''}${d.angle}°` : 'no detection');
-        else setLiveSignal(d.roll != null ? `knuckle roll ${d.roll > 0 ? '+' : ''}${d.roll}°` : 'no hand detected');
+        else {
+          setLiveSignal(d.roll != null ? `knuckle roll ${d.roll > 0 ? '+' : ''}${d.roll}°` : 'no hand detected');
+          setLiveRoll(d.roll ?? null);
+        }
         if (d.events?.length) {
           for (const e of d.events) {
             speak(e.cue);
@@ -287,14 +294,17 @@ export function LiveSessionPage() {
   };
 
   const handleStartStream = async () => {
-    if (!sessionId) {
-      setMessage('Session ID is missing');
-      speak('Session ID is missing');
-      return;
-    }
-
     setLoading(true);
     try {
+      let sid = sessionIdRef.current;
+      if (!sid) {
+        // Practice mode: the session comes into existence the moment practice starts
+        const created = await createSession({ task_type: taskType });
+        sid = String(created.id);
+        sessionIdRef.current = sid;
+        setSession(created);
+      }
+
       // camera opens ONLY here (and closes on stop/disconnect/unmount)
       if (!streamRef.current) {
         const s = await initCamera();
@@ -303,9 +313,39 @@ export function LiveSessionPage() {
         }
       }
 
-      await connectLiveStream();
+      await connectLiveStream(sid);
 
-      const result = await startStream(sessionId);
+      // record the processed view (camera frame + keypoint overlay composited
+      // onto one canvas) so the archived video shows the CV result
+      if (streamRef.current && videoRef.current) {
+        chunksRef.current = [];
+        const v = videoRef.current;
+        const comp = document.createElement('canvas');
+        comp.width = v.videoWidth || 640;
+        comp.height = v.videoHeight || 480;
+        const cctx = comp.getContext('2d');
+        const draw = () => {
+          if (v.videoWidth && comp.width !== v.videoWidth) {
+            comp.width = v.videoWidth;
+            comp.height = v.videoHeight;
+          }
+          if (cctx) {
+            cctx.drawImage(v, 0, 0, comp.width, comp.height);
+            const ov = overlayRef.current;
+            if (ov && ov.width > 0) cctx.drawImage(ov, 0, 0, comp.width, comp.height);
+          }
+          drawRafRef.current = requestAnimationFrame(draw);
+        };
+        draw();
+        const compStream = comp.captureStream(15);
+        streamRef.current.getAudioTracks().forEach((t) => compStream.addTrack(t));
+        const rec = new MediaRecorder(compStream);
+        rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+        rec.start(1000);
+        recorderRef.current = rec;
+      }
+
+      const result = await startStream(sid);
       setStreamStatus(result.status || 'streaming');
       setIsStreaming(true);
       
@@ -327,14 +367,13 @@ export function LiveSessionPage() {
   };
 
   const handleStopStream = async () => {
-    if (!sessionId) {
-      setMessage('Session ID is missing');
-      speak('Session ID is missing');
-      return;
-    }
+    const sid = sessionIdRef.current;
+    if (!sid) return;
 
     setLoading(true);
     try {
+      const recording = await stopRecording();   // flush before tracks stop
+
       stopLiveStream();
 
       if (audioRef.current) {
@@ -343,7 +382,17 @@ export function LiveSessionPage() {
 
       stopCamera();
 
-      const result = await stopStream(sessionId);
+      if (recording) {
+        try {
+          await uploadSessionRecording(
+            new File([recording], `session-${sid}.webm`, { type: 'video/webm' }), Number(sid));
+          addNotification({ type: 'success', message: 'Practice recording saved' });
+        } catch {
+          addNotification({ type: 'warning', message: 'Recording could not be saved' });
+        }
+      }
+
+      const result = await stopStream(sid);
       setSession(result);
       setStreamStatus('ended');
       setIsStreaming(false);
@@ -351,7 +400,7 @@ export function LiveSessionPage() {
       
       speak('Session ended');
       addNotification({ type: 'success', message: 'Session ended successfully' });
-      navigate('/trainee/dashboard');
+      navigate(`/trainee/video-review/${sid}`);   // straight to the archived replay
     } catch (err: any) {
       setMessage(err.message || 'Failed to stop session');
       speak(err.message || 'Failed to stop session');
@@ -359,11 +408,6 @@ export function LiveSessionPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const testCue = (text: string) => {
-    speak(text);
-    addNotification({ type: 'info', message: `Speaking: ${text}` });
   };
 
   return (
@@ -375,8 +419,26 @@ export function LiveSessionPage() {
               <div>
                 <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">Live Cane Practice</p>
                 <h2 className="text-lg font-semibold text-[var(--color-text-primary)] mt-1">
-                  {session ? getTaskLabel(session.task_type) : 'Loading session…'}
+                  {session ? getTaskLabel(session.task_type) : getTaskLabel(taskType)}
                 </h2>
+                {!routeSessionId && !session && (
+                  <div className="flex gap-2 mt-3">
+                    {(['sweep', 'hand'] as const).map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => setTaskType(t)}
+                        data-announce={`${getTaskLabel(t)} task option ${taskType === t ? 'selected' : ''}`}
+                        className={`px-3 py-1.5 rounded-[var(--radius-button)] text-xs font-medium transition-all ${
+                          taskType === t
+                            ? 'bg-[var(--color-accent)] text-white'
+                            : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                        }`}
+                      >
+                        {getTaskLabel(t)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <span className={`px-3 py-1 rounded-full text-xs font-medium ${
                 getStatusTone(streamStatus) === 'success' 
@@ -511,14 +573,38 @@ export function LiveSessionPage() {
       <div className="lg:w-80 flex-shrink-0">
         <Card padding="lg">
           <div className="flex flex-col gap-4">
-            <div>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">Audio-first Feedback</p>
-              <h2 id="feedback-title" className="text-lg font-semibold text-[var(--color-text-primary)] mt-1">Live Spoken Cues</h2>
-              <p className="text-sm text-[var(--color-text-secondary)] mt-2">
-                Cues below are generated in real time by the CV pipeline while you practise, and spoken aloud as they fire.
-              </p>
-            </div>
+            {(session?.task_type ?? taskType) === 'hand' ? (
+              <div className="flex flex-col items-center gap-2 py-4">
+                <h2 id="feedback-title" className="text-lg font-semibold text-[var(--color-text-primary)]">Wrist Roll</h2>
+                <span
+                  className={`text-5xl font-bold tabular-nums ${
+                    liveRoll == null
+                      ? 'text-[var(--color-text-muted)]'
+                      : Math.abs(liveRoll) > ROLL_LIMIT
+                        ? 'text-[var(--color-danger)]'
+                        : 'text-[var(--color-success)]'
+                  }`}
+                  aria-live="polite"
+                >
+                  {liveRoll == null ? '—' : `${liveRoll > 0 ? '+' : ''}${Math.round(liveRoll)}°`}
+                </span>
+                <p className={`text-sm font-medium ${
+                  liveRoll == null
+                    ? 'text-[var(--color-text-muted)]'
+                    : Math.abs(liveRoll) > ROLL_LIMIT
+                      ? 'text-[var(--color-danger)]'
+                      : 'text-[var(--color-success)]'
+                }`}>
+                  {liveRoll == null ? 'No hand detected' : Math.abs(liveRoll) > ROLL_LIMIT ? 'Rolling — keep the wrist flat' : 'Neutral grip'}
+                </p>
+              </div>
+            ) : (
+              <h2 id="feedback-title" className="text-lg font-semibold text-[var(--color-text-primary)]">Live Cues</h2>
+            )}
 
+            {liveEvents.length === 0 && (session?.task_type ?? taskType) !== 'hand' && (
+              <p className="text-sm text-[var(--color-text-muted)]">Cues will appear here as they fire.</p>
+            )}
             {liveEvents.length > 0 && (
               <div className="flex flex-col gap-2" aria-live="polite">
                 {liveEvents.map((e, i) => (
@@ -533,25 +619,6 @@ export function LiveSessionPage() {
               </div>
             )}
 
-            <div className="flex flex-col gap-3">
-              {feedback.map((item, index) => (
-                <button
-                  key={index}
-                  onClick={() => testCue(item.spokenMessage)}
-                  className="flex items-start gap-3 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all text-left group"
-                  data-announce={`Play feedback: ${item.spokenMessage}`}
-                  disabled={!isStreaming}
-                >
-                  <Volume2 size={18} className={`${isStreaming ? 'text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)]' : 'text-[var(--color-text-muted)]/40'} shrink-0 mt-0.5`} />
-                  <div>
-                    <strong className={`block text-sm ${isStreaming ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)]'}`}>
-                      {item.spokenMessage}
-                    </strong>
-                    <span className="text-xs text-[var(--color-text-secondary)]">{item.screenReaderMessage}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
           </div>
         </Card>
       </div>

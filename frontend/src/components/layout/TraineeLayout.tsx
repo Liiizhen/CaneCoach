@@ -3,9 +3,9 @@ import { Navbar } from './Navbar';
 
 const navItems = [
   { path: '/trainee/dashboard', label: 'Dashboard' },
-  { path: '/trainee/session/new', label: 'Start Practice' },
-  { path: '/trainee/sessions', label: 'Sessions' },
+  { path: '/trainee/practice', label: 'Practice' },
   { path: '/trainee/record', label: 'Record/Upload' },
+  { path: '/trainee/history', label: 'History' },
   // { path: '/trainee/progress', label: 'My Progress' },
 ];
 
