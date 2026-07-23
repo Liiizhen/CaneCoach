@@ -33,10 +33,18 @@ export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalPr
         }
       };
       document.addEventListener('keydown', handleKeyDown);
-      dialogRef.current?.querySelector<HTMLElement>('button, input, select, textarea')?.focus();
       return () => document.removeEventListener('keydown', handleKeyDown);
     }
   }, [isOpen, onClose]);
+
+  // Autofocus ONLY when the modal opens. This must not depend on onClose:
+  // callers pass inline closures, so its identity changes on every keystroke
+  // re-render and refocusing here would steal focus from the input.
+  useEffect(() => {
+    if (isOpen) {
+      dialogRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
