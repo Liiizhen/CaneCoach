@@ -30,7 +30,7 @@ CONFIG = {
     # hand-midline: grip lateral offset from hip midline, normalized by shoulder-EDGE
     # width. Calibrated on client labels: good ~0.01, hand-off-midline clip ~0.40
     # (asymmetric-arc clip sits at ~0.29 -> margin is thin, one clip per class).
-    "HAND_OFF": 0.34,
+    "HAND_OFF": 0.45,
     # ---- NEAR: roll per-cycle amplitude (deg). Per the O&M client, wrist ROLLING
     # is a FAULT (correct technique = lateral wrist movement): cue "Do not roll
     # wrist" when roll amplitude exceeds R_BAD. (Earlier "roll more" cue was a

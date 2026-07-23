@@ -17,6 +17,11 @@ export function RecordUploadPage() {
   useEffect(() => {
     document.title = 'Upload Video - CaneCoach';
     speak('Upload Video page');
+    // fresh visit = fresh picker: the store keeps the last upload for the
+    // review page, but it must not pre-fill the drop zone here
+    setSelectedFile(null);
+    setProgress(0);
+    setStatus('idle');
   }, []);
 
   const handleFileSelect = (file: File) => {
