@@ -290,7 +290,8 @@ export function LiveSessionPage() {
           blob.arrayBuffer().then((buf) => ws.send(buf));
         }
       }, 'image/jpeg', 0.7);
-    }, 120);
+    }, 40);   // fast tick; the inflight guard back-pressures each task to its
+               // real round-trip: hand (~30ms) runs ~25fps, sweep self-paces at ~8fps
   };
 
   const handleStartStream = async () => {
