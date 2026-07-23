@@ -21,6 +21,8 @@ services:
       ENVIRONMENT: dev
       VIDEOS_DIR: /app/videos
       SUPERVISOR_INVITE_CODE: DONUT-COACH-2026
+      STUDENT_ONNX: /app/app/cv/models/student12_320.onnx   # 320 FP32: mAP-validated (0.9199), 2.7x faster than 640
+      STUDENT_SIZE: "320"
     ports:
       - "5000:5000"
     volumes:

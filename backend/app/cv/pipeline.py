@@ -13,6 +13,7 @@ nearest the grip (fallback grip). FeedbackEvent shape matches the Sprint 1 contr
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+import os
 import numpy as np
 import cv2
 import onnxruntime as ort
@@ -20,13 +21,15 @@ import onnxruntime as ort
 from .guidance import FarGuidance, NearGuidance
 
 MODELS = Path(__file__).parent / "models"
-STUDENT = str(MODELS / "cane_body_student.onnx")   # v2: 12 kpts (+elbows, +shoulder edges)
+# STUDENT_ONNX/STUDENT_SIZE env vars allow A/B-testing lighter variants
+# (e.g. the 320-input INT8 export) without touching the default deployment.
+STUDENT = os.environ.get("STUDENT_ONNX", str(MODELS / "cane_body_student.onnx"))   # v2: 12 kpts
 HAND21 = str(MODELS / "hand21.onnx")               # crop-level 21-kpt hand (roll analysis)
 HAND_TASK = str(MODELS / "hand_landmarker.task")
 CANE_GRIP = str(MODELS / "cane_grip.onnx")
 RTMDET_HAND = str(MODELS / "rtmdet_hand.onnx")
 RTMPOSE_HAND = str(MODELS / "rtmpose_hand.onnx")
-SIZE, CONF, VIS = 640, 0.25, 0.3
+SIZE, CONF, VIS = int(os.environ.get("STUDENT_SIZE", "640")), 0.25, 0.3
 HSIZE = 448                                        # hand21 input size
 # far-view wrist-rolling: knuckle-angle std inside a window (calibrated:
 # good clips <=23deg, rolling clip 128deg)
@@ -77,12 +80,15 @@ def _get_hand():
     return _hand
 
 
-def _letterbox(frame):
+def _letterbox(frame, size=None):
+    # size defaults to the student model's input; other models (e.g. the 640
+    # cane_grip anchor) must pass their own or a smaller STUDENT_SIZE breaks them
+    size = size or SIZE
     h, w = frame.shape[:2]
-    scale = min(SIZE / w, SIZE / h)
+    scale = min(size / w, size / h)
     nw, nh = round(w * scale), round(h * scale)
-    dx, dy = (SIZE - nw) // 2, (SIZE - nh) // 2
-    canvas = np.full((SIZE, SIZE, 3), 114, np.uint8)
+    dx, dy = (size - nw) // 2, (size - nh) // 2
+    canvas = np.full((size, size, 3), 114, np.uint8)
     canvas[dy:dy + nh, dx:dx + nw] = cv2.resize(frame, (nw, nh))
     blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
     return blob.transpose(2, 0, 1)[None], scale, dx, dy
@@ -246,9 +252,9 @@ def _sweep_events(video_path):
 def _grip_point(frame):
     """Cane grip (x, y) in frame pixels via the cane detector, or None."""
     sess = _get_cane()
-    blob, scale, dx, dy = _letterbox(frame)
+    blob, scale, dx, dy = _letterbox(frame, 640)   # cane_grip.onnx is a fixed 640 export
     kp = _decode(sess.run(None, {sess.get_inputs()[0].name: blob})[0], scale, dx, dy, nk=2)
-    if kp is not None and kp[0, 2] >= 0.3:
+    if kp is not None and kp[0, 2] >= 0.5:   # false grips poison the identity gate
         return kp[0, :2]
     return None
 
@@ -269,13 +275,18 @@ class HandTarget:
         self.grip = None
         self.last = None
         self.i = 0
+        self.grip_age = 0    # frames since last confirmation
 
     def pick(self, frame, hands_px):
         if self.i % self.every == 0 or self.grip is None:
             g = _grip_point(frame)
             if g is not None:
                 self.grip = g
+                self.grip_age = 0
         self.i += 1
+        self.grip_age += 1
+        if self.grip is not None and self.grip_age > 3 * self.every:
+            self.grip = None      # stale/false grip must not veto real hands forever
         if not hands_px:
             return None
         def centre(pts):
