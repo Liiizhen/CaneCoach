@@ -24,11 +24,15 @@ STUDENT = str(MODELS / "cane_body_student.onnx")   # v2: 12 kpts (+elbows, +shou
 HAND21 = str(MODELS / "hand21.onnx")               # crop-level 21-kpt hand (roll analysis)
 HAND_TASK = str(MODELS / "hand_landmarker.task")
 CANE_GRIP = str(MODELS / "cane_grip.onnx")
+RTMDET_HAND = str(MODELS / "rtmdet_hand.onnx")
+RTMPOSE_HAND = str(MODELS / "rtmpose_hand.onnx")
 SIZE, CONF, VIS = 640, 0.25, 0.3
 HSIZE = 448                                        # hand21 input size
 # far-view wrist-rolling: knuckle-angle std inside a window (calibrated:
 # good clips <=23deg, rolling clip 128deg)
 ROLL_WIN, ROLL_STD = 3.0, 60.0
+ROLL_STD_NOISE = 150.0      # a wrist cannot oscillate this fast: window is a tracker glitch
+ROLL_MIN_WIN = 2            # rolling must stay hot for consecutive windows (spikes are noise)
 
 
 @dataclass
@@ -207,19 +211,29 @@ def _sweep_events(video_path):
             events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
     cap.release()
 
-    # rolling post-pass: windows where the knuckle line oscillates far beyond
-    # normal lateral wrist movement -> "do not roll" + suppress misleading cues
-    roll_windows = []
+    # rolling post-pass: SUSTAINED high knuckle-line oscillation -> "do not
+    # roll" + suppress misleading cues. Two guards against tracker noise
+    # (client-clip audit: real rolling holds ~60-120deg for its whole duration,
+    # glitches are single windows or absurd 175deg spikes):
+    #   - windows with std > ROLL_STD_NOISE are landmark glitches, not motion
+    #   - a lone hot window never fires; it takes ROLL_MIN_WIN consecutive ones
+    hot = []
     t0 = 0.0
     t_end = knuckles[-1][0] if knuckles else 0.0
     while t0 + ROLL_WIN <= t_end:
         w = [a for (tt, a) in knuckles if t0 <= tt < t0 + ROLL_WIN]
-        if len(w) >= 8 and float(np.std(w)) > ROLL_STD:
-            if roll_windows and t0 <= roll_windows[-1][1]:
-                roll_windows[-1] = (roll_windows[-1][0], t0 + ROLL_WIN)
-            else:
-                roll_windows.append((t0, t0 + ROLL_WIN))
+        if len(w) >= 8 and ROLL_STD < float(np.std(w)) <= ROLL_STD_NOISE:
+            hot.append(t0)
         t0 += 1.0
+    roll_windows = []
+    run = []
+    for h in hot + [None]:
+        if run and h is not None and h - run[-1] <= 1.0 + 1e-6:
+            run.append(h)
+            continue
+        if len(run) >= ROLL_MIN_WIN:
+            roll_windows.append((run[0], run[-1] + ROLL_WIN))
+        run = [] if h is None else [h]
     if roll_windows:
         def in_roll(ms):
             return any(a <= ms / 1000 <= b for a, b in roll_windows)
@@ -266,8 +280,15 @@ class HandTarget:
             return None
         def centre(pts):
             return pts[self.PALM].mean(axis=0)
+        def span(pts):
+            return float(np.linalg.norm(pts[5] - pts[17]) + 1e-6)
         if self.grip is not None:
             idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.grip))))
+            # identity gate: nearest hand still far from the grip means the cane
+            # hand is not visible this frame - report nothing rather than the
+            # free hand.
+            if float(np.hypot(*(centre(hands_px[idx]) - self.grip))) > 3.0 * span(hands_px[idx]):
+                return None
         elif self.last is not None:
             idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.last))))
         else:
@@ -277,6 +298,65 @@ class HandTarget:
 
 
 def _hand_events(video_path):
+    """Offline hand analysis: cane grip anchor -> RTMDet hand boxes -> pick the
+    cane hand -> 1.3x margin crop -> RTMPose-Hand 21 kpts -> NearGuidance.
+
+    Pretrained RTMDet/RTMPose replace MediaPipe here (99% vs 95% cane-hand
+    coverage on client-style close-ups); live keeps MediaPipe for latency."""
+    from rtmlib import RTMDet, RTMPose
+    det = RTMDet(RTMDET_HAND, model_input_size=(320, 320), backend="onnxruntime", device="cpu")
+    rtm = RTMPose(RTMPOSE_HAND, model_input_size=(256, 256), backend="onnxruntime", device="cpu")
+    guide = NearGuidance()
+    cap = cv2.VideoCapture(video_path)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    W = int(cap.get(3)); H = int(cap.get(4))
+    events, fi = [], -1
+    grip = None; last = None
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        fi += 1
+        t = fi / fps
+        if fi % 10 == 0:
+            g = _grip_point(f)
+            if g is not None:
+                grip = g
+        boxes = det(f)
+        if len(boxes):
+            if grip is not None:
+                cts = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in boxes]
+                dists = [float(np.hypot(c[0] - grip[0], c[1] - grip[1])) for c in cts]
+                i = int(np.argmin(dists))
+                side_i = max(boxes[i][2] - boxes[i][0], boxes[i][3] - boxes[i][1])
+                # identity gate: if even the nearest hand sits far from the cane
+                # grip, it is the FREE hand (cane hand missed this frame) - keep
+                # the previous lock instead of jumping across.
+                if dists[i] <= 1.5 * side_i:
+                    last = boxes[i]
+            elif last is None:
+                last = boxes[0]
+        roll2d = np.nan
+        if last is not None:
+            b = last
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            side = max(b[2] - b[0], b[3] - b[1]) * 1.3
+            x0, y0 = max(int(cx - side / 2), 0), max(int(cy - side / 2), 0)
+            x1, y1 = min(int(cx + side / 2), W), min(int(cy + side / 2), H)
+            if x1 > x0 and y1 > y0:
+                kpts, scores = rtm(f[y0:y1, x0:x1], bboxes=[[0, 0, x1 - x0, y1 - y0]])
+                if len(kpts) and (scores[0] > 0.3).sum() >= 8:
+                    s_, kp = scores[0], kpts[0]
+                    if s_[5] > 0.3 and s_[17] > 0.3:
+                        v = kp[17] - kp[5]
+                        roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
+        for e in guide.update(t, roll2d=roll2d, palm3d=np.nan):
+            events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
+    cap.release()
+    return events
+
+
+def _hand_events_mediapipe(video_path):
     import mediapipe as mp
     hand = new_hand_landmarker()   # fresh: VIDEO mode is stateful and needs monotonic timestamps
     guide = NearGuidance()
