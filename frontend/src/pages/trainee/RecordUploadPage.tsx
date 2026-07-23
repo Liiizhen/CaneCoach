@@ -6,6 +6,17 @@ import { useNotificationStore } from '../../stores/notificationStore';
 import { useSpeech } from '../../hooks/useSpeech';
 import { uploadVideo } from '../../lib/placeholderService';
 
+
+// duration-aware smooth progress: upload maps to 0-30%, analysis approaches
+// 95% on an exponential curve scaled by the clip length (no stalls, no jumps)
+const videoDuration = (file: File) => new Promise<number>((resolve) => {
+  const v = document.createElement('video');
+  v.preload = 'metadata';
+  v.onloadedmetadata = () => { URL.revokeObjectURL(v.src); resolve(v.duration || 30); };
+  v.onerror = () => resolve(30);
+  v.src = URL.createObjectURL(file);
+});
+
 export function RecordUploadPage() {
   const navigate = useNavigate();
   const { progress, status, selectedFile, setProgress, setStatus, setSelectedFile, setFile, setResult, setSessionId } = useUploadStore();
@@ -45,17 +56,16 @@ export function RecordUploadPage() {
     setFile(null);
     let analysisTimer: ReturnType<typeof setInterval> | null = null;
     try {
+      const est = Math.max(8, (await videoDuration(selectedFile)) * (taskType === 'hand' ? 4 : 1.5) + 5);
       const result = await uploadVideo(selectedFile, (pct) => {
-        setProgress(pct);
+        setProgress(Math.round(pct * 0.3));
         if (pct >= 100 && !analysisTimer) {
           setStatus('analyzing');
-          setProgress(0);
           const startTime = Date.now();
           analysisTimer = setInterval(() => {
-            const elapsed = Date.now() - startTime;
-            const simPct = Math.min(95, Math.round((elapsed / 60000) * 95));
-            setProgress(simPct);
-          }, 500);
+            const t = (Date.now() - startTime) / 1000;
+            setProgress(Math.round(30 + 65 * (1 - Math.exp(-t / (est * 0.6)))));
+          }, 300);
         }
       }, taskType);
       if (analysisTimer) clearInterval(analysisTimer);
