@@ -57,8 +57,8 @@ export function RegisterPage() {
       // setAuth(result.user, result.token);
       speak('Account created successfully');
       addNotification({ type: 'success', message: 'Account created successfully' });
-      const dest = '/login'; // result.user.role === 'supervisor' ? '/supervisor/dashboard' : '/trainee/dashboard';
-      navigate(dest);
+      // prefill the login form with what was just registered
+      navigate('/login', { state: { email: data.email, password: data.password, role: data.role } });
     } catch (error: any) {
       if (error.response) {
         const msg = 'Registration failed. Please try again.\n' + error.response.data.detail;

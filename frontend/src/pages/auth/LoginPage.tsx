@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -25,9 +25,15 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [speakingErrors, setSpeakingErrors] = useState<Set<string>>(new Set());
 
+  const location = useLocation();
+  const prefill = (location.state as any) || {};
   const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { email: '', password: '', role: 'trainee' },
+    defaultValues: {
+      email: prefill.email ?? '',
+      password: prefill.password ?? '',
+      role: prefill.role ?? 'trainee',
+    },
   });
 
   const role = watch('role');
