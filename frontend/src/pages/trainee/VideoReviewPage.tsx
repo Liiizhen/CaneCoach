@@ -55,7 +55,7 @@ export function VideoReviewPage() {
   const authUser = useAuthStore((s) => s.user);
 
   useEffect(() => {
-    document.title = 'Video Review - DONUT';
+    document.title = 'Video Review - CaneCoach';
     speak('Video Review page');
   }, []);
 

@@ -47,8 +47,8 @@ export function Navbar({ items, role }: NavbarProps) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-8">
-            <Link to={role === 'trainee' ? '/trainee/dashboard' : '/supervisor/dashboard'} className="flex items-center gap-2 text-xl font-bold text-[var(--color-accent)]" aria-label="DONUT Home" data-announce="DONUT Home link">
-              <Activity size={24} />DONUT
+            <Link to={role === 'trainee' ? '/trainee/dashboard' : '/supervisor/dashboard'} className="flex items-center gap-2 text-xl font-bold text-[var(--color-accent)]" aria-label="CaneCoach Home" data-announce="CaneCoach Home link">
+              <Activity size={24} />CaneCoach
             </Link>
             <ul className="hidden md:flex items-center gap-1">
               {items.map((item) => {

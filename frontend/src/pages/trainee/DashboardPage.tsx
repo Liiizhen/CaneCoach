@@ -18,7 +18,7 @@ export function TraineeDashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    document.title = 'Dashboard - DONUT';
+    document.title = 'Dashboard - CaneCoach';
 
     const loadData = async () => {
       try {

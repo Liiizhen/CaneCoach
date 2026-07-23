@@ -9,7 +9,7 @@ export function RecordPage() {
   const { speak } = useSpeech();
 
   useEffect(() => {
-    document.title = 'Record or Upload - DONUT';
+    document.title = 'Record or Upload - CaneCoach';
     speak('Record or Upload page');
   }, []);
 

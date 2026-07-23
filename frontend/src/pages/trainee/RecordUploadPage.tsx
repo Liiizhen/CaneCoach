@@ -15,7 +15,7 @@ export function RecordUploadPage() {
   const [taskType, setTaskType] = useState<string>('sweep');
 
   useEffect(() => {
-    document.title = 'Upload Video - DONUT';
+    document.title = 'Upload Video - CaneCoach';
     speak('Upload Video page');
   }, []);
 

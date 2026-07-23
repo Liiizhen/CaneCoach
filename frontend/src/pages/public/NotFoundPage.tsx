@@ -4,7 +4,7 @@ import { Button } from '../../components/ui';
 
 export function NotFoundPage() {
   useEffect(() => {
-    document.title = '404 Not Found - DONUT';
+    document.title = '404 Not Found - CaneCoach';
   }, []);
 
   return (

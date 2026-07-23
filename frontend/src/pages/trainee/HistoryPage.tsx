@@ -17,7 +17,7 @@ export function HistoryPage() {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = 'History - DONUT';
+    document.title = 'History - CaneCoach';
     speak('History page');
     fetchVideoAnalysisHistory().then((history) => {
       setVideoHistory(history as unknown as VideoAnalysisRecord[]);

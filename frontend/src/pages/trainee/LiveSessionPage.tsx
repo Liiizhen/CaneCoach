@@ -46,7 +46,7 @@ export function LiveSessionPage() {
 
 
   useEffect(() => {
-    document.title = routeSessionId ? 'Live Session - DONUT' : 'Practice - DONUT';
+    document.title = routeSessionId ? 'Live Session - CaneCoach' : 'Practice - CaneCoach';
     speak(routeSessionId ? 'Live session page' : 'Practice page');
     if (routeSessionId) loadSession();
     // Camera is only opened while streaming (privacy): started in

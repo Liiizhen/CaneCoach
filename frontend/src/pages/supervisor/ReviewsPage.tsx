@@ -51,7 +51,7 @@ export function ReviewsPage() {
   };
 
   useEffect(() => {
-    document.title = 'Reviews - DONUT Supervisor';
+    document.title = 'Reviews - CaneCoach Supervisor';
     speak('Reviews page');
     fetchAllReviews().then((d) => {
       setData(d as unknown as ReviewListItem[]);

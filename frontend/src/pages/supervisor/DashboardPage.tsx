@@ -31,7 +31,7 @@ export function SupervisorDashboardPage() {
   */
 
   useEffect(() => {
-    document.title = 'Overview - DONUT Supervisor';
+    document.title = 'Overview - CaneCoach Supervisor';
 
     const loadData = async () => {
       try {

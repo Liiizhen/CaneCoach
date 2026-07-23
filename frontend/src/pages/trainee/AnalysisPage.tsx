@@ -12,12 +12,12 @@ export function AnalysisPage() {
   const sessionId = useUploadStore((s) => s.sessionId);
 
   useEffect(() => {
-    document.title = 'Analyzing Session - DONUT';
+    document.title = 'Analyzing Session - CaneCoach';
     speak('Analyzing your session');
     const timer = setTimeout(() => {
       setPhase('complete');
       speak('Analysis complete');
-      document.title = 'Analysis Complete - DONUT';
+      document.title = 'Analysis Complete - CaneCoach';
     }, 3000);
     return () => clearTimeout(timer);
   }, []);
@@ -28,7 +28,7 @@ export function AnalysisPage() {
         <Card padding="lg" className="w-full flex flex-col items-center gap-4 text-center">
           <Spinner size="lg" label="Analyzing your session" />
           <p className="text-lg font-medium text-[var(--color-text-primary)]">Analyzing Motion Data...</p>
-          <p className="text-sm text-[var(--color-text-muted)]">DONUT is processing your video. This may take a moment.</p>
+          <p className="text-sm text-[var(--color-text-muted)]">CaneCoach is processing your video. This may take a moment.</p>
         </Card>
       ) : (
         <div className="w-full bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-[var(--radius-card)] p-8 flex flex-col items-center gap-6 text-center shadow-xl">

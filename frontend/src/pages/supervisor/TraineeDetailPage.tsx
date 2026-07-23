@@ -35,7 +35,7 @@ export function TraineeDetailPage() {
       const t = (trainees as any[]).find((x) => String(x.id) === traineeId);
       const label = t ? t.full_name : 'Trainee';
       setTraineeLabel(label);
-      document.title = `${label} - Cane Walking Analysis - DONUT`;
+      document.title = `${label} - Cane Walking Analysis - CaneCoach`;
       speak(`${label}'s cane walking analysis`);
       setLoading(false);
     }).catch(() => setLoading(false));

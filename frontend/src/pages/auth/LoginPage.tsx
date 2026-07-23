@@ -47,7 +47,7 @@ export function LoginPage() {
   };
 
   useEffect(() => {
-    document.title = 'Log In - DONUT';
+    document.title = 'Log In - CaneCoach';
   }, []);
 
   const onSubmit = async (data: FormData) => {
@@ -85,7 +85,7 @@ export function LoginPage() {
     <div className="min-h-screen bg-[var(--color-bg-primary)] flex items-center justify-center p-4">
       <div className="w-full max-w-md" aria-live="polite">
         <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-[var(--color-accent)]">DONUT</h1>
+          <h1 className="text-4xl font-bold text-[var(--color-accent)]">CaneCoach</h1>
           <p className="text-sm text-[var(--color-text-secondary)] mt-1">Dynamic Online Neural-based Observation & Training</p>
         </div>
         <Card padding="lg">
@@ -116,7 +116,7 @@ export function LoginPage() {
               value={role}
               onChange={(v) => setValue('role', v as 'trainee' | 'supervisor')}
             />
-            <Button type="submit" fullWidth loading={loading} data-announce="Log In to DONUT button">Log In to DONUT</Button>
+            <Button type="submit" fullWidth loading={loading} data-announce="Log In to CaneCoach button">Log In to CaneCoach</Button>
             <p className="text-center text-sm text-[var(--color-text-muted)]">
               Don't have an account?{' '}
                <Link to="/register" className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)]" data-announce="Register link, Go to registration page">Register</Link>

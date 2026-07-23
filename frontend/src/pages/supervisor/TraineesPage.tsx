@@ -66,7 +66,7 @@ export function TraineesPage() {
   };
 
   useEffect(() => {
-    document.title = 'Trainees - DONUT Supervisor';
+    document.title = 'Trainees - CaneCoach Supervisor';
     speak('Trainees page');
     fetchAllTrainees().then((d) => {
       setData(d as unknown as TraineeSummary[]);

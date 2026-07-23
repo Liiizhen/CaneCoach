@@ -46,7 +46,7 @@ export function RegisterPage() {
   };
 
   useEffect(() => {
-    document.title = 'Register - DONUT';
+    document.title = 'Register - CaneCoach';
   }, []);
 
   const onSubmit = async (data: FormData) => {
@@ -78,7 +78,7 @@ export function RegisterPage() {
     <div className="min-h-screen bg-[var(--color-bg-primary)] flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-[var(--color-accent)]">DONUT</h1>
+          <h1 className="text-4xl font-bold text-[var(--color-accent)]">CaneCoach</h1>
           <p className="text-sm text-[var(--color-text-secondary)] mt-1">Dynamic Online Neural-based Observation & Training</p>
         </div>
         <Card padding="lg">

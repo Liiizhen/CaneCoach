@@ -30,7 +30,7 @@ export function RecordLivePage() {
   const [taskType, setTaskType] = useState<string>('sweep');
 
   useEffect(() => {
-    document.title = 'Record - DONUT';
+    document.title = 'Record - CaneCoach';
     speak('Record page');
     initCamera();
     return () => {

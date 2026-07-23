@@ -28,7 +28,7 @@ export function ReviewPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    document.title = 'Review Session - DONUT';
+    document.title = 'Review Session - CaneCoach';
     speak('Review Session page');
     if (!sessionId) return;
     Promise.all([
