@@ -162,6 +162,8 @@ class NearGuidance:
         self.db = _Debounce(cfg["COOLDOWN"])
         self.periods = []
         self.prev_raw = None; self.prev_t = None
+        # sustained-oscillation roll verdict (works live, no post-pass):
+        self.hist = []; self.hot_run = 0; self.last_eval = -1e9
 
     def update(self, t, roll2d=None, palm3d=None, conf=1.0):
         c = self.c; out = []
@@ -169,20 +171,35 @@ class NearGuidance:
         if raw is None or np.isnan(raw): return out
         # detection gap -> reset rhythm (periods must not span dropouts)
         if self.prev_t is not None and t - self.prev_t > c["GAP_RESET"]:
-            self.periods = []; self.prev_raw = None
+            self.periods = []; self.prev_raw = None   # std hist survives gaps: 3s windows tolerate sparse far-view tracking
+        # sustained-std sampling happens BEFORE the jump gate: far-view tracking
+        # is sparse and genuinely fast rolling makes big frame-to-frame deltas -
+        # the gate only protects the cycle/rhythm detector below.
+        self.hist.append((t, raw))
+        if t - self.last_eval >= 1.0:
+            self.last_eval = t
+            w = [v for (tt, v) in self.hist if tt >= t - 3.0]
+            self.hist = [(tt, v) for (tt, v) in self.hist if tt >= t - 6.0]
+            if len(w) >= 8:
+                sd = float(np.std(np.degrees(np.unwrap(np.radians(w)))))
+                self.hot_run = self.hot_run + 1 if 60.0 < sd <= 150.0 else 0
+                if self.hot_run >= 2:
+                    out.append(self.db.fire(t, "roll", "do not roll your wrist", round(sd, 1), conf))
         # per-frame jump gate: palm-normal sign flip produces a spurious ~180 jump
         if self.prev_raw is not None and abs(raw - self.prev_raw) > c["ROLL_JUMP"]:
-            self.prev_t = t; return out
+            self.prev_t = t; return [e for e in out if e]
         self.prev_raw = raw; self.prev_t = t
-        hc = self.cyc.update(t, self.roll(self.uw(raw)))
+        u = self.uw(raw)
+        # rolling = the knuckle line KEEPS oscillating hard. Amplitude of one
+        # swing cannot separate rolling from normal lateral sweep in far view
+        # (client-clip audit: good clips also swing >45 deg); sustained 3s-window
+        # std does: >60 deg for 2+ consecutive windows, windows >150 deg are
+        # tracker glitches.
+        hc = self.cyc.update(t, self.roll(u))
         if hc:
-            amp = hc["amp"]; dur = hc["dur"]
-            if amp > c["R_BAD"]:
-                out.append(self.db.fire(t, "roll", "do not roll your wrist", amp, conf))
-            # rhythm: coefficient of variation of recent half-cycle periods
-            self.periods.append(dur); self.periods = self.periods[-6:]
-            if len(self.periods) >= 4:
-                p = np.array(self.periods); cv = float(p.std() / (p.mean() + 1e-6))
-                if cv > c["RHYTHM_CV"]:
-                    out.append(self.db.fire(t, "rhythm", "keep a steady rhythm", cv, conf))
+            # Half-cycle periods are still tracked: the client's real rhythm rule
+            # is cane-tap frequency == STEP frequency (a sweep/walking concern,
+            # pending gait footage). Wrist-swing evenness during grip practice
+            # is not in the client's checklist, so no cue fires here anymore.
+            self.periods.append(hc["dur"]); self.periods = self.periods[-6:]
         return [e for e in out if e]
