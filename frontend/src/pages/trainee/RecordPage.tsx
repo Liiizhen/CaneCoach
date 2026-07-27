@@ -9,12 +9,12 @@ export function RecordPage() {
   const { speak } = useSpeech();
 
   useEffect(() => {
-    document.title = 'Record or Upload - DONUT';
+    document.title = 'Record or Upload - CaneCoach';
     speak('Record or Upload page');
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto flex flex-col gap-6">
+    <div className="max-w-7xl mx-auto flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Record or Upload Video</h1>
         <p className="text-sm text-[var(--color-text-secondary)] mt-1">Choose how you want to capture your training session</p>

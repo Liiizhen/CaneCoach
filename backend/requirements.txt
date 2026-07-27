@@ -5,3 +5,15 @@ pydantic
 PyJWT
 passlib[bcrypt]
 bcrypt==4.0.1
+python-multipart
+# CV pipeline (E5 video analysis)
+onnxruntime==1.23.2
+# mediapipe 0.10.35 has no linux/aarch64 wheel; pin per-arch so x86 boxes and
+# Apple-Silicon dev containers both build (0.10.18 needs numpy<2 + opencv 4.10)
+mediapipe==0.10.35; platform_machine != "aarch64"
+mediapipe==0.10.18; platform_machine == "aarch64"
+numpy; platform_machine != "aarch64"
+numpy==1.26.4; platform_machine == "aarch64"
+opencv-python-headless; platform_machine != "aarch64"
+opencv-python-headless==4.10.0.84; platform_machine == "aarch64"
+opencv-contrib-python==4.10.0.84; platform_machine == "aarch64"

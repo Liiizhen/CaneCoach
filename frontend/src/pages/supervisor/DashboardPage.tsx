@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Users, Calendar, Clock, Radio, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Users, Calendar, Clock, Radio } from 'lucide-react';
 import { Card, StatCard, Button, Spinner } from '../../components/ui';
 // import { BarChartWrapper, LineChartWrapper } from '../../components/charts/Chart';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchSupervisorStats, fetchAllTrainees, fetchSessions } from '../../lib/placeholderService';
-import type { SupervisorStats, TraineeSummary } from '../../types';
+import { fetchAllTrainees, fetchSessions } from '../../lib/placeholderService';
+import type { TraineeSummary } from '../../types';
 import { getTaskLabel, getStatusLabel, getStatusTone, formatDate, formatTime } from '../../utils/session';
 
 // const TRAINEE_COLORS = ['var(--color-accent)', 'var(--color-success)', 'var(--color-warning)', 'var(--color-danger)', '#3B82F6', '#EC4899'];
@@ -15,7 +15,6 @@ export function SupervisorDashboardPage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { speak } = useSpeech();
-  const [data, setData] = useState<SupervisorStats | null>(null);
   const [linkedTrainees, setLinkedTrainees] = useState<TraineeSummary[]>([]);
   const [allSessions, setAllSessions] = useState<any[]>([]);
   const [recentSessions, setRecentSessions] = useState<any[]>([]);
@@ -32,14 +31,10 @@ export function SupervisorDashboardPage() {
   */
 
   useEffect(() => {
-    document.title = 'Overview - DONUT Supervisor';
+    document.title = 'Overview - CaneCoach Supervisor';
 
     const loadData = async () => {
       try {
-        fetchSupervisorStats().then((d) => {
-          setData(d as unknown as SupervisorStats);
-        });
-
         const sessions = await fetchSessions();
         setAllSessions(sessions);
         const sortedSessions = sessions.sort((a: any, b: any) => {
@@ -68,12 +63,11 @@ export function SupervisorDashboardPage() {
     loadData();
   }, []);
 
-  if (loading || !data) return <Spinner size="lg" label="Loading overview" />;
+  if (loading) return <Spinner size="lg" label="Loading overview" />;
 
   const stats = [
     { label: 'Linked Trainees', value: linkedTrainees.length, icon: <Users size={24} /> },
     { label: 'Live Sessions', value: allSessions.length, icon: <Radio size={24} /> },
-    { label: 'Backend-enforced access', value: `RBAC`, icon: <ShieldCheck size={24} /> },
     // { label: 'Reviews This Week', value: data.reviewsThisWeek, icon: <SquareCheckBig size={24} /> },
   ];
 
@@ -99,7 +93,7 @@ export function SupervisorDashboardPage() {
                   <p className="text-sm font-medium text-[var(--color-text-primary)]">{review.traineeName}</p>
                   <p className="text-xs text-[var(--color-text-muted)]">{review.sessionName} · {review.date}</p>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${review.sessionId}`)} data-announce={`Review session for ${review.traineeName}, ${review.sessionName} on ${review.date}`}>Review <ArrowRight size={14} /></Button>
+                <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${review.sessionId}`, { state: { from: '/supervisor/dashboard' } })} data-announce={`Review session for ${review.traineeName}, ${review.sessionName} on ${review.date}`}>Review <ArrowRight size={14} /></Button>
               </div>
             ))}
           </div>
@@ -175,10 +169,7 @@ export function SupervisorDashboardPage() {
                     <p className="text-xs text-[var(--color-text-muted)] truncate">{trainee.email}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    {/*
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/trainee-progress/${encodeURIComponent(trainee.full_name)}`)} data-announce={`View Trainee ${trainee.id}`}>
-                    */}
-                    <Button variant="ghost" size="sm" data-announce={`View Trainee ${trainee.id}`}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/trainee/${trainee.id}`)} data-announce={`View Trainee ${trainee.id}`}>
                       View
                     </Button>
                   </div>
@@ -228,11 +219,10 @@ export function SupervisorDashboardPage() {
                       <span className="flex items-center gap-1">
                         {s.trainee_name}({s.trainee_email})
                       </span>
-                      <p className="text-xs text-[var(--color-text-muted)] truncate">#{String(s.id).slice(0, 8)}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${s.id}`)} data-announce={`View Session ${s.id}`}>
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${s.id}`, { state: { from: '/supervisor/dashboard' } })} data-announce={`View Session ${s.id}`}>
                       View
                     </Button>
                   </div>

@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, Calendar, ChevronRight, ChevronLeft, Clock } from 'lucide-react';
-import { Card, Button, Spinner } from '../../components/ui';
+import { Search, Calendar, ChevronRight, ChevronLeft, Clock, UserPlus, UserMinus } from 'lucide-react';
+import { Card, Button, Spinner, Modal, Input } from '../../components/ui';
 import { useSpeech } from '../../hooks/useSpeech';
-import { fetchAllTrainees } from '../../lib/placeholderService';
+import { fetchAllTrainees, linkTrainee, unlinkTrainee } from '../../lib/placeholderService';
+import { useNotificationStore } from '../../stores/notificationStore';
 import type { TraineeSummary } from '../../types';
 import { formatDate, formatTime } from '../../utils/session';
 
@@ -15,9 +16,57 @@ export function TraineesPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [pendingUnlink, setPendingUnlink] = useState<TraineeSummary | null>(null);
+  const [linkEmail, setLinkEmail] = useState('');
+  const [linking, setLinking] = useState(false);
+  const { addNotification } = useNotificationStore();
+
+  const handleUnlink = (e: React.MouseEvent, trainee: TraineeSummary) => {
+    e.preventDefault();          // the row is a Link — don't navigate
+    e.stopPropagation();
+    setPendingUnlink(trainee);
+    speak('Confirm trainee removal');
+  };
+
+  const confirmUnlink = async () => {
+    if (!pendingUnlink) return;
+    const t = pendingUnlink;
+    setPendingUnlink(null);
+    try {
+      await unlinkTrainee(t.id as unknown as number);
+      setData((prev) => prev.filter((x) => x.id !== t.id));
+      speak('Trainee removed');
+      addNotification({ type: 'success', message: `${t.full_name} unlinked` });
+    } catch (err: any) {
+      addNotification({ type: 'error', message: err.response?.data?.detail || err.message || 'Failed to unlink trainee' });
+    }
+  };
+
+  const submitLink = async () => {
+    if (!linkEmail.trim()) return;
+    setLinking(true);
+    try {
+      const t = await linkTrainee(linkEmail.trim());
+      setLinkOpen(false);
+      setLinkEmail('');
+      speak(`${t.full_name} linked`);
+      addNotification({ type: 'success', message: `${t.full_name} is now linked` });
+      setLoading(true);
+      fetchAllTrainees().then((d) => {
+        setData(d as unknown as TraineeSummary[]);
+        setLoading(false);
+      });
+    } catch (err: any) {
+      const detail = err.response?.data?.detail || err.message || 'Failed to link trainee';
+      addNotification({ type: 'error', message: detail });
+    } finally {
+      setLinking(false);
+    }
+  };
 
   useEffect(() => {
-    document.title = 'Trainees - DONUT Supervisor';
+    document.title = 'Trainees - CaneCoach Supervisor';
     speak('Trainees page');
     fetchAllTrainees().then((d) => {
       setData(d as unknown as TraineeSummary[]);
@@ -45,9 +94,14 @@ export function TraineesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Trainees</h1>
-        <p className="text-sm text-[var(--color-text-secondary)]">All trainees overview</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[var(--color-text-primary)]">Trainees</h1>
+          <p className="text-sm text-[var(--color-text-secondary)]">All trainees overview</p>
+        </div>
+        <Button onClick={() => setLinkOpen(true)} data-announce="Link new trainee button">
+          <UserPlus size={16} /> Link Trainee
+        </Button>
       </div>
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)]" />
@@ -62,13 +116,10 @@ export function TraineesPage() {
       </div>
       <Card padding="lg">
         <div className="flex flex-col gap-2">
-          {/*
-            to={`/supervisor/trainee-progress/${encodeURIComponent(trainee.full_name)}`}
-          */}
           {paginated.map((trainee) => (
             <Link
               key={trainee.id}
-              to={`#`}
+              to={`/supervisor/trainee/${trainee.id}`}
               className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
               data-announce={`View details for ${trainee.full_name}`}
             >
@@ -101,6 +152,14 @@ export function TraineesPage() {
                   )}
                 </div>
               </div>
+              <button
+                onClick={(e) => handleUnlink(e, trainee)}
+                aria-label={`Remove ${trainee.full_name}`}
+                data-announce={`Remove trainee ${trainee.full_name} button`}
+                className="p-2 rounded-full text-[var(--color-text-muted)] hover:text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 transition-colors shrink-0"
+              >
+                <UserMinus size={18} />
+              </button>
               <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
             </Link>
           ))}
@@ -134,6 +193,33 @@ export function TraineesPage() {
           </div>
         )}
       </Card>
+      <Modal isOpen={linkOpen} onClose={() => setLinkOpen(false)} title="Link a trainee" size="sm">
+        <p className="text-sm text-[var(--color-text-secondary)] mb-3">
+          Enter the email of an existing trainee account to link them to you.
+        </p>
+        <Input
+          type="email"
+          value={linkEmail}
+          onChange={(e) => setLinkEmail(e.target.value)}
+          placeholder="trainee@example.com"
+          aria-label="Trainee email"
+          onKeyDown={(e) => { if (e.key === 'Enter') submitLink(); }}
+        />
+        <div className="flex gap-3 mt-5">
+          <Button variant="secondary" fullWidth onClick={() => setLinkOpen(false)} data-announce="Cancel linking button">Cancel</Button>
+          <Button fullWidth onClick={submitLink} loading={linking} disabled={!linkEmail.trim()} data-announce="Confirm link trainee button">Link</Button>
+        </div>
+      </Modal>
+      <Modal isOpen={pendingUnlink != null} onClose={() => setPendingUnlink(null)} title="Remove trainee" size="sm">
+        <p className="text-sm text-[var(--color-text-secondary)]">
+          Remove {pendingUnlink?.full_name} from your linked trainees? They keep their account
+          and all their sessions — you just lose access until they are linked again.
+        </p>
+        <div className="flex gap-3 mt-5">
+          <Button variant="secondary" fullWidth onClick={() => setPendingUnlink(null)} data-announce="Cancel removal button">Cancel</Button>
+          <Button variant="danger" fullWidth onClick={confirmUnlink} data-announce="Confirm removal button">Remove</Button>
+        </div>
+      </Modal>
     </div>
   );
 }

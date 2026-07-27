@@ -2,8 +2,8 @@
 from app.repositories import session_repository
 
 
-def create_session(owner_id: int, task_type: str) -> dict:
-    return session_repository.create(owner_id, task_type)
+def create_session(owner_id: int, task_type: str, source: str = "live") -> dict:
+    return session_repository.create(owner_id, task_type, source)
 
 
 def list_sessions_for_user(user: dict):

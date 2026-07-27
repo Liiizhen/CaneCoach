@@ -13,3 +13,4 @@ export { NotificationContainer } from './Notification';
 export { FileUpload } from './FileUpload';
 export { VideoPlayer } from './VideoPlayer';
 export { SettingsPanel } from './SettingsPanel';
+export { ScrollArrows } from './ScrollArrows';

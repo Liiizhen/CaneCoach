@@ -14,7 +14,7 @@ Sprint 2/3 — their routers are stubbed so teammates can fill them in.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.controllers import auth, health, sessions, supervisor
+from app.controllers import auth, feedback, health, sessions, supervisor
 
 app = FastAPI(title="CaneCoach API", version="0.1.0")
 
@@ -30,5 +30,17 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(sessions.router)
 app.include_router(supervisor.router)
+app.include_router(feedback.router)
 
-# TODO (Sprint 2/3): include feedback and validation routers here.
+
+@app.on_event("startup")
+def _ensure_feedback_schema():
+    # Older db volumes carry the Sprint-1 kind constraint (roll/width/speed only);
+    # widen it so the new cue kinds can be stored. Never block startup on this.
+    from app.repositories import feedback_repository
+    try:
+        feedback_repository.ensure_schema()
+    except Exception as exc:      # e.g. db not up yet — first insert will surface it
+        print(f"[startup] feedback schema ensure skipped: {exc}")
+
+# TODO (Sprint 2/3): include the validation router here.

@@ -1,0 +1,205 @@
+"""Streaming signal-processing + feedback for cane technique (FAR sweep + NEAR roll).
+
+Two analyzers, per-frame streaming, no I/O:
+  FarGuidance  <- (t, tip_lat, body_angle)   from the far student (8-kpt)
+  NearGuidance <- (t, roll2d, palm3d)        from MediaPipe Hands
+
+Design: smooth (EMA) -> reversal detection with a deadband -> per-half-cycle
+metrics (peak / amplitude / duration) -> threshold against O&M-informed bands ->
+cue, debounced by a per-kind cooldown. Each cue carries a confidence.
+
+ALL thresholds live in CONFIG and are ILLUSTRATIVE placeholders — they need
+real O&M (Orientation & Mobility) calibration against graded user data.
+Defaults come from Nelson's analyze_angle.py working bands + shoulder-width geometry.
+"""
+import numpy as np
+
+CONFIG = {
+    # ---- FAR: sweep width = body-frame cane-angle swing per half-sweep (deg).
+    # Perspective-robust (angle on the rigid cane), unlike shoulder-pixel width.
+    # Bands calibrated to the O&M client's labelled clips (2026-07):
+    # good swing p50 32-52deg | "too narrow" clips 19-23 | "too wide" clips 68-83.
+    "ANG_LO": 27.0,        # swing below => arc too narrow, feet exposed -> "wider"
+    "ANG_HI": 60.0,        # swing above => arc too wide -> "narrower"
+    "ANG_DB": 8.0,         # reversal deadband (deg) to ignore jitter
+    "T_FAST": 0.6,         # half-sweep faster than this => coverage gaps -> "slow down"
+    "T_SLOW": 1.6,         # half-sweep slower than this => too slow -> "a bit faster"
+    "T_MIN": 0.25,         # half-sweeps shorter than this are detector jitter, not motion
+    "DRIFT_DEG": 12.0,     # |mean turning-point angle| above => arc off-centre (calibrated:
+                           # good +-8 max, asymmetric-fault clips +-17..21)
+    # hand-midline: grip lateral offset from hip midline, normalized by shoulder-EDGE
+    # width. Calibrated on client labels: good ~0.01, hand-off-midline clip ~0.40
+    # (asymmetric-arc clip sits at ~0.29 -> margin is thin, one clip per class).
+    "HAND_OFF": 0.45,
+    # ---- NEAR: roll per-cycle amplitude (deg). Per the O&M client, wrist ROLLING
+    # is a FAULT (correct technique = lateral wrist movement): cue "Do not roll
+    # wrist" when roll amplitude exceeds R_BAD. (Earlier "roll more" cue was a
+    # wrong assumption and is removed.) R_BAD pending close-up calibration.
+    "R_BAD": 45.0, "ROLL_DB": 12.0,
+    "ROLL_JUMP": 90.0,     # per-frame roll jump above this => palm-normal sign flip, drop it
+    "GAP_RESET": 0.3,      # detection gap (s) above this => reset rhythm (don't span dropouts)
+    "RHYTHM_CV": 0.35,     # period coeff-of-variation above this => "keep a steady rhythm"
+    # ---- debounce ----
+    "COOLDOWN": 2.0,
+}
+
+
+class EMA:
+    def __init__(self, a): self.a = a; self.v = None
+    def __call__(self, x):
+        if x is None or (isinstance(x, float) and np.isnan(x)): return self.v
+        self.v = x if self.v is None else self.a * x + (1 - self.a) * self.v
+        return self.v
+
+
+class Unwrap:
+    """Undo +/-180 wrap so a rotating angle becomes continuous."""
+    def __init__(self): self.prev = None; self.acc = 0.0
+    def __call__(self, x):
+        if x is None or np.isnan(x): return None
+        if self.prev is None: self.acc = x
+        else: self.acc += (x - self.prev + 180) % 360 - 180
+        self.prev = x
+        return self.acc
+
+
+class Reversal:
+    """Track extrema of a 1-D signal; on each reversal (> deadband) emit the half-cycle
+    that just ended: {peak, prev_peak, amp, dur, side}. peak = signal value at the
+    turning point, side = sign(peak)."""
+    def __init__(self, db):
+        self.db = db; self.dir = 0
+        self.ext = None; self.ext_t = None; self.prev = None; self.prev_t = None
+    def _emit(self):
+        out = None
+        if self.prev is not None:
+            out = {"peak": self.ext, "prev_peak": self.prev,
+                   "amp": abs(self.ext - self.prev), "dur": self.ext_t - self.prev_t,
+                   "side": int(np.sign(self.ext))}
+        self.prev, self.prev_t = self.ext, self.ext_t
+        return out
+    def update(self, t, x):
+        if x is None: return None
+        if self.ext is None: self.ext = x; self.ext_t = t; return None
+        if self.dir == 0:
+            # Bootstrap: anchor stays FIXED until x drifts > db away from it.
+            # (Tracking x here would compare against the previous frame and
+            # deadlock on smooth signals — nothing moves 8 deg in one frame.)
+            if x > self.ext + self.db:
+                self.dir = 1; self.ext = x; self.ext_t = t
+            elif x < self.ext - self.db:
+                self.dir = -1; self.ext = x; self.ext_t = t
+            return None
+        if self.dir > 0:
+            if x > self.ext: self.ext = x; self.ext_t = t
+            elif x < self.ext - self.db:
+                o = self._emit(); self.dir = -1; self.ext = x; self.ext_t = t; return o
+        else:
+            if x < self.ext: self.ext = x; self.ext_t = t
+            elif x > self.ext + self.db:
+                o = self._emit(); self.dir = 1; self.ext = x; self.ext_t = t; return o
+        return None
+
+
+class _Debounce:
+    def __init__(self, cooldown): self.cooldown = cooldown; self.last = {}
+    def fire(self, t, kind, cue, value, conf):
+        if t - self.last.get(kind, -1e9) < self.cooldown: return None
+        self.last[kind] = t
+        return {"t": round(t, 2), "kind": kind, "cue": cue,
+                "value": round(float(value), 2), "confidence": round(float(conf), 2)}
+
+
+class FarGuidance:
+    """Sweep technique from the far student, driven by the body-frame cane angle
+    (perspective-robust): width (swing amplitude), speed (half-sweep duration),
+    drift (arc not centred on the body midline)."""
+    def __init__(self, cfg=CONFIG):
+        self.c = cfg
+        self.ang = EMA(0.5)
+        self.goff = EMA(0.3)   # grip-midline offset, smoothed harder (posture, not motion)
+        self.sweep = Reversal(cfg["ANG_DB"])
+        self.db = _Debounce(cfg["COOLDOWN"])
+        self.peaks = []        # recent signed turning-point angles -> centre/drift
+
+    def update(self, t, body_angle=None, grip_off=None, conf=1.0):
+        c = self.c; out = []
+        # hand-midline posture check (independent of sweep cycling)
+        if grip_off is not None and not np.isnan(grip_off):
+            g = self.goff(grip_off)
+            if g is not None and abs(g) > c["HAND_OFF"]:
+                out.append(self.db.fire(t, "hand", "move your hand to the midline", g, conf))
+        if body_angle is None or np.isnan(body_angle):
+            return [e for e in out if e]
+        hc = self.sweep.update(t, self.ang(body_angle))
+        if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
+            amp = hc["amp"]; dur = hc["dur"]
+            if amp < c["ANG_LO"]:
+                out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
+            elif amp > c["ANG_HI"]:
+                out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
+            if dur < c["T_FAST"]:
+                out.append(self.db.fire(t, "speed", "slow down", dur, conf))
+            elif dur > c["T_SLOW"]:
+                out.append(self.db.fire(t, "speed", "a bit faster", dur, conf))
+            # drift: turning-point angles should straddle 0 (arc centred on torso)
+            self.peaks.append(hc["peak"]); self.peaks = self.peaks[-6:]
+            if len(self.peaks) >= 4:
+                m = float(np.mean(self.peaks))
+                if abs(m) > c["DRIFT_DEG"]:
+                    side = "right" if m > 0 else "left"
+                    out.append(self.db.fire(t, "drift", f"arc off-centre ({side})", m, conf))
+        return [e for e in out if e]
+
+
+class NearGuidance:
+    """Grip-roll technique from MediaPipe hand: roll amplitude + rhythm.
+    Prefers the 3-D palm tilt (world landmarks); falls back to the 2-D knuckle line."""
+    def __init__(self, cfg=CONFIG):
+        self.c = cfg
+        self.uw = Unwrap(); self.roll = EMA(0.4)
+        self.cyc = Reversal(cfg["ROLL_DB"])
+        self.db = _Debounce(cfg["COOLDOWN"])
+        self.periods = []
+        self.prev_raw = None; self.prev_t = None
+        # sustained-oscillation roll verdict (works live, no post-pass):
+        self.hist = []; self.hot_run = 0; self.last_eval = -1e9
+
+    def update(self, t, roll2d=None, palm3d=None, conf=1.0):
+        c = self.c; out = []
+        raw = palm3d if (palm3d is not None and not np.isnan(palm3d)) else roll2d
+        if raw is None or np.isnan(raw): return out
+        # detection gap -> reset rhythm (periods must not span dropouts)
+        if self.prev_t is not None and t - self.prev_t > c["GAP_RESET"]:
+            self.periods = []; self.prev_raw = None   # std hist survives gaps: 3s windows tolerate sparse far-view tracking
+        # sustained-std sampling happens BEFORE the jump gate: far-view tracking
+        # is sparse and genuinely fast rolling makes big frame-to-frame deltas -
+        # the gate only protects the cycle/rhythm detector below.
+        self.hist.append((t, raw))
+        if t - self.last_eval >= 1.0:
+            self.last_eval = t
+            w = [v for (tt, v) in self.hist if tt >= t - 3.0]
+            self.hist = [(tt, v) for (tt, v) in self.hist if tt >= t - 6.0]
+            if len(w) >= 8:
+                sd = float(np.std(np.degrees(np.unwrap(np.radians(w)))))
+                self.hot_run = self.hot_run + 1 if 60.0 < sd <= 150.0 else 0
+                if self.hot_run >= 2:
+                    out.append(self.db.fire(t, "roll", "do not roll your wrist", round(sd, 1), conf))
+        # per-frame jump gate: palm-normal sign flip produces a spurious ~180 jump
+        if self.prev_raw is not None and abs(raw - self.prev_raw) > c["ROLL_JUMP"]:
+            self.prev_t = t; return [e for e in out if e]
+        self.prev_raw = raw; self.prev_t = t
+        u = self.uw(raw)
+        # rolling = the knuckle line KEEPS oscillating hard. Amplitude of one
+        # swing cannot separate rolling from normal lateral sweep in far view
+        # (client-clip audit: good clips also swing >45 deg); sustained 3s-window
+        # std does: >60 deg for 2+ consecutive windows, windows >150 deg are
+        # tracker glitches.
+        hc = self.cyc.update(t, self.roll(u))
+        if hc:
+            # Half-cycle periods are still tracked: the client's real rhythm rule
+            # is cane-tap frequency == STEP frequency (a sweep/walking concern,
+            # pending gait footage). Wrist-swing evenness during grip practice
+            # is not in the client's checklist, so no cue fires here anymore.
+            self.periods.append(hc["dur"]); self.periods = self.periods[-6:]
+        return [e for e in out if e]

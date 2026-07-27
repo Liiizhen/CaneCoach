@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, LogOut, User, ChevronDown, Settings } from 'lucide-react';
+import { Activity, LogOut, User, ChevronDown, Settings, Menu, X } from 'lucide-react';
 import { useAuthStore } from '../../stores/authStore';
 import { useSpeech } from '../../hooks/useSpeech';
 import { SettingsPanel } from '../ui/SettingsPanel';
@@ -21,6 +21,7 @@ export function Navbar({ items, role }: NavbarProps) {
   const { speak } = useSpeech();
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -47,8 +48,8 @@ export function Navbar({ items, role }: NavbarProps) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-8">
-            <Link to={role === 'trainee' ? '/trainee/dashboard' : '/supervisor/dashboard'} className="flex items-center gap-2 text-xl font-bold text-[var(--color-accent)]" aria-label="DONUT Home" data-announce="DONUT Home link">
-              <Activity size={24} />DONUT
+            <Link to={role === 'trainee' ? '/trainee/dashboard' : '/supervisor/dashboard'} className="flex items-center gap-2 text-xl font-bold text-[var(--color-accent)]" aria-label="CaneCoach Home" data-announce="CaneCoach Home link">
+              <Activity size={24} />CaneCoach
             </Link>
             <ul className="hidden md:flex items-center gap-1">
               {items.map((item) => {
@@ -73,6 +74,16 @@ export function Navbar({ items, role }: NavbarProps) {
               })}
             </ul>
           </div>
+          <div className="flex items-center gap-1">
+          <button
+            onClick={() => setNavOpen(!navOpen)}
+            className="md:hidden p-2 rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
+            aria-label={navOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={navOpen}
+            data-announce="Navigation menu button"
+          >
+            {navOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setMenuOpen(!menuOpen)}
@@ -117,7 +128,29 @@ export function Navbar({ items, role }: NavbarProps) {
               </div>
             )}
           </div>
+          </div>
         </div>
+        {navOpen && (
+          <ul className="md:hidden flex flex-col gap-1 pb-3" aria-label="Mobile navigation">
+            {items.map((item) => {
+              const isActive = location.pathname === item.path || location.pathname.startsWith(item.path + '/');
+              return (
+                <li key={item.path}>
+                  <Link
+                    to={item.path}
+                    onClick={() => { handleNavClick(item.label); setNavOpen(false); }}
+                    className={`block px-3 py-2 text-sm font-medium rounded-md ${
+                      isActive ? 'text-black bg-[var(--color-accent)]' : 'text-white hover:bg-white/10'
+                    }`}
+                    aria-current={isActive ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />

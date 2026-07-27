@@ -45,3 +45,32 @@ db/init.sql    schema + seed
 Sprint 1 foundation only. Endpoints/pages are thin slices or `TODO`-marked
 stubs, tagged with the owning teammate and Jira key. See `CONTRIBUTING.md` for
 the git workflow.
+
+## Tests
+
+RBAC integration tests run against the compose stack:
+
+```
+docker compose up -d
+pip install pytest requests
+pytest backend/tests/test_rbac.py
+```
+
+They cover registration gates (admin never self-service, supervisor invite
+code), session isolation between trainees, unlinked-supervisor access, and
+annotation write permissions.
+
+## Known limitations
+
+- **Synchronous upload analysis.** `/api/upload/video` runs the CV pipeline in
+  the request (~2x real-time on CPU). Long clips can hit the frontend's 300 s
+  timeout; production would move this to a background worker with polling.
+- **"Reviewed" means viewed.** The supervisor-review badge flips on the first
+  successful supervisor access (audit-derived), not on an explicit sign-off.
+- **Tokens in query strings** for `<video>`, thumbnails and the live WebSocket
+  (browsers cannot attach headers there); tokens may appear in server logs.
+- **In-memory logout blocklist.** Revoked JWTs are forgotten on backend
+  restart; fine for a single-instance demo, not for production.
+- **Client-dependent CV scope.** Tap-frequency-vs-step and out-of-step
+  detection wait on client footage with feet in frame (walking-on-the-spot
+  protocol); the tempo rule is currently an absolute threshold.

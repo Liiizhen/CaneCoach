@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react';
-import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2 } from 'lucide-react';
+import { ArrowLeft, Play, Pause, SkipBack, SkipForward, MessageSquare, CheckCircle, AlertTriangle, Info, Trash2, Pencil, ChevronUp, ChevronDown } from 'lucide-react';
 import { Button, Card } from '../ui';
 import type { VideoAnnotation } from '../../types';
 
@@ -23,15 +23,22 @@ interface VideoReviewProps {
   coachName?: string;
   initialAnnotations?: VideoAnnotation[];
   onBack?: () => void;
+  canAnnotate?: boolean;                       // supervisors add/delete notes; trainees read only
+  onAddNote?: (t_ms: number, kind: string, text: string) => Promise<VideoAnnotation | null>;
+  onDeleteNote?: (annotationId: number) => void;
+  onDeleteEvent?: (eventId: number) => void;   // curate away AI cues
+  onEditNote?: (annotationId: number, kind: string, text: string) => Promise<void> | void;
+  onEditEvent?: (eventId: number, text: string) => Promise<void> | void;
 }
 
-export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach Rivera', initialAnnotations = [], onBack }: VideoReviewProps) {
+export function VideoReview({ videoSrc, athleteName, sessionName, date, coachName = 'Coach', initialAnnotations = [], onBack, canAnnotate = false, onAddNote, onDeleteNote, onDeleteEvent, onEditNote, onEditEvent }: VideoReviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(28);
   const [annotations, setAnnotations] = useState<VideoAnnotation[]>(initialAnnotations);
+  useEffect(() => { setAnnotations(initialAnnotations); }, [initialAnnotations]);
   const [noteType, setNoteType] = useState<'positive' | 'warning' | 'info'>('positive');
   const [noteText, setNoteText] = useState('');
   const [showNote, setShowNote] = useState(false);
@@ -66,7 +73,22 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
   };
 
   const handleLoadedMetadata = () => {
-    if (videoRef.current) setDuration(videoRef.current.duration);
+    const v = videoRef.current;
+    if (!v) return;
+    if (!isFinite(v.duration)) {
+      // Streamed MediaRecorder webm carries no duration header, so the browser
+      // reports Infinity. Seek far past the end to force it to compute the real
+      // duration, then rewind.
+      const onSeeked = () => {
+        v.removeEventListener('seeked', onSeeked);
+        v.currentTime = 0;
+        if (isFinite(v.duration)) setDuration(v.duration);
+      };
+      v.addEventListener('seeked', onSeeked);
+      v.currentTime = 1e7;
+      return;
+    }
+    setDuration(v.duration);
   };
 
   const seek = (time: number) => {
@@ -122,10 +144,10 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
     setIsPlaying(true);
   };
 
-  const handleSaveNote = () => {
+  const handleSaveNote = async () => {
     if (!noteText.trim()) return;
     const ts = formatTime(currentTime);
-    const newNote: VideoAnnotation = {
+    let newNote: VideoAnnotation = {
       id: `ann-${Date.now()}`,
       timestamp: ts,
       timestampSeconds: Math.floor(currentTime),
@@ -133,12 +155,56 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
       coach: coachName,
       type: noteType,
     };
+    if (onAddNote) {
+      const saved = await onAddNote(Math.floor(currentTime * 1000), noteType, noteText.trim());
+      if (saved) newNote = saved;   // persisted id so it survives refresh / reaches the trainee
+    }
     setAnnotations([...annotations, newNote]);
     setNoteText('');
     setNoteType('positive');
   };
 
+  const [listUp, setListUp] = useState(false);
+  const [listDown, setListDown] = useState(false);
+
+  const updateListArrows = () => {
+    const el = annotListRef.current;
+    if (!el) return;
+    setListUp(el.scrollTop > 4);
+    setListDown(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+  };
+  useEffect(() => { updateListArrows(); }, [annotations]);
+
+  const scrollList = (dir: number) => {
+    annotListRef.current?.scrollBy({ top: dir * (annotListRef.current.clientHeight * 0.8), behavior: 'smooth' });
+  };
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editType, setEditType] = useState<'positive' | 'warning' | 'info'>('info');
+
+  const startEdit = (ann: VideoAnnotation) => {
+    setEditingId(ann.id);
+    setEditText(ann.text);
+    setEditType(ann.type);
+  };
+
+  const saveEdit = async () => {
+    if (editingId == null || !editText.trim()) return;
+    const id = editingId;
+    if (id.startsWith('note-')) {
+      await onEditNote?.(Number(id.slice(5)), editType, editText.trim());
+      setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim(), type: editType } : a));
+    } else if (id.startsWith('ev-')) {
+      await onEditEvent?.(Number(id.slice(3)), editText.trim());
+      setAnnotations(annotations.map((a) => a.id === id ? { ...a, text: editText.trim() } : a));
+    }
+    setEditingId(null);
+  };
+
   const handleDeleteAnnotation = (id: string) => {
+    if (id.startsWith('note-')) onDeleteNote?.(Number(id.slice(5)));
+    if (id.startsWith('ev-')) onDeleteEvent?.(Number(id.slice(3)));
     setAnnotations(annotations.filter((a) => a.id !== id));
   };
 
@@ -186,7 +252,7 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
               onLoadedMetadata={handleLoadedMetadata}
               onEnded={() => setIsPlaying(false)}
               onClick={togglePlay}
-              className="w-full h-[400px] aspect-video object-contain cursor-pointer"
+              className="w-full h-[470px] aspect-video object-contain cursor-pointer"
               aria-label="Video review player"
             />
             {selectedAnnotation && (() => {
@@ -249,15 +315,17 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                   </button>
                 </div>
                 <span className="text-xs text-[var(--color-text-muted)]">{formatTime(currentTime)} / {formatTime(duration)}</span>
+                {canAnnotate && (
                 <button onClick={() => setShowNote(!showNote)} data-announce={`${showNote ? 'Close' : 'Open'} add note panel at ${formatTime(currentTime)}`} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--radius-button)] text-xs font-medium transition-all ${showNote ? 'bg-[var(--color-accent)] text-white' : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'}`}>
                   <MessageSquare size={14} />
                   Add Note at {formatTime(currentTime)}
                 </button>
+                )}
               </div>
             </div>
           </Card>
 
-          {showNote && (
+          {canAnnotate && showNote && (
             <Card padding="lg">
               <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider mb-3">
                 ADDING NOTE AT {formatTime(currentTime)}
@@ -296,12 +364,24 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
           )}
         </div>
 
-        <Card padding="none" className="flex flex-col max-h-[80vh]">
+        <Card padding="none" className="relative flex flex-col max-h-[80vh]">
           <div className="flex items-center justify-between px-6 pt-6 pb-3 shrink-0">
             <h2 className="text-sm font-semibold text-[var(--color-text-secondary)] uppercase tracking-wider">ANNOTATIONS</h2>
             <span className="text-xs text-[var(--color-text-muted)]">({annotations.length})</span>
           </div>
-          <div ref={annotListRef} className="flex-1 overflow-y-auto px-6 pb-6 min-h-0 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--color-bg-tertiary)] [&::-webkit-scrollbar-track]:bg-transparent">
+          {listUp && (
+            <button onClick={() => scrollList(-1)} aria-label="Scroll annotations up" data-announce="Scroll annotations up button"
+              className="absolute top-12 right-2 z-10 p-1.5 rounded-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-accent)] shadow">
+              <ChevronUp size={16} />
+            </button>
+          )}
+          {listDown && (
+            <button onClick={() => scrollList(1)} aria-label="Scroll annotations down" data-announce="Scroll annotations down button"
+              className="absolute bottom-2 right-2 z-10 p-1.5 rounded-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-accent)] shadow">
+              <ChevronDown size={16} />
+            </button>
+          )}
+          <div ref={annotListRef} onScroll={updateListArrows} className="flex-1 overflow-y-auto px-6 pb-6 min-h-0 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-[var(--color-bg-tertiary)] [&::-webkit-scrollbar-track]:bg-transparent">
             {annotations.length === 0 ? (
               <p className="text-sm text-[var(--color-text-muted)] text-center py-4">No annotations yet.</p>
             ) : (
@@ -322,17 +402,61 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                           >
                             {ann.timestamp}
                           </button>
+                          {canAnnotate && (
+                          <button
+                            onClick={() => startEdit(ann)}
+                            className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-accent)] p-1"
+                            aria-label={`Edit note at ${ann.timestamp}`}
+                            data-announce={`Edit note at ${ann.timestamp}`}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          )}
+                          {canAnnotate && (
                           <button
                             onClick={() => handleDeleteAnnotation(ann.id)}
-                            className="ml-auto text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1"
+                            className="text-[var(--color-text-muted)] hover:text-[var(--color-danger)] p-1"
                             aria-label={`Delete annotation at ${ann.timestamp}`}
                             data-announce={`Delete annotation at ${ann.timestamp}`}
                           >
                             <Trash2 size={14} />
                           </button>
+                          )}
                         </div>
-                        <p className="text-sm text-[var(--color-text-primary)] mt-1">{ann.text}</p>
-                        <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{ann.coach}</p>
+                        {editingId === ann.id ? (
+                          <div className="mt-2 flex flex-col gap-2">
+                            {editingId?.startsWith('note-') && (
+                            <div className="flex gap-1.5">
+                              {(['positive', 'warning', 'info'] as const).map((type) => (
+                                <button
+                                  key={type}
+                                  onClick={() => setEditType(type)}
+                                  className={`px-2 py-0.5 rounded text-xs font-medium ${editType === type ? `${typeColors[type].bg} ${typeColors[type].text}` : 'bg-[var(--color-bg-tertiary)] text-[var(--color-text-muted)]'}`}
+                                  data-announce={`${type} note type`}
+                                >
+                                  {type}
+                                </button>
+                              ))}
+                            </div>
+                            )}
+                            <textarea
+                              value={editText}
+                              onChange={(e) => setEditText(e.target.value)}
+                              rows={2}
+                              className="w-full bg-[var(--color-bg-tertiary)] border border-[var(--color-border)] rounded px-2 py-1.5 text-sm text-[var(--color-text-primary)] resize-none"
+                              aria-label="Edit note text"
+                            />
+                            <div className="flex gap-2">
+                              <Button size="sm" onClick={saveEdit} disabled={!editText.trim()} data-announce="Save note edit button">Save</Button>
+                              <Button size="sm" variant="secondary" onClick={() => setEditingId(null)} data-announce="Cancel note edit button">Cancel</Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-sm text-[var(--color-text-primary)] mt-1">{ann.text}</p>
+                            <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{ann.coach}</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

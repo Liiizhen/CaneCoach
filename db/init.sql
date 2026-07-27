@@ -29,6 +29,8 @@ CREATE TABLE sessions (
   task_type           TEXT NOT NULL CHECK (task_type IN ('hand', 'sweep')),
   status              TEXT NOT NULL DEFAULT 'live' CHECK (status IN ('live', 'ended')),
   consented_recording BOOLEAN NOT NULL DEFAULT FALSE,
+  source              TEXT NOT NULL DEFAULT 'live' CHECK (source IN ('live', 'upload')),
+  duration_ms         INTEGER,
   started_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -36,7 +38,7 @@ CREATE TABLE sessions (
 CREATE TABLE feedback_events (
   id          SERIAL PRIMARY KEY,
   session_id  INTEGER NOT NULL REFERENCES sessions(id),
-  kind        TEXT NOT NULL CHECK (kind IN ('roll', 'width', 'speed')),
+  kind        TEXT NOT NULL CHECK (kind IN ('roll', 'width', 'speed', 'drift', 'hand', 'rhythm')),
   cue         TEXT,             -- spoken text, e.g. "a little wider"
   value       REAL,
   confidence  REAL,
@@ -58,6 +60,17 @@ CREATE TABLE reviews (
   reviewer_id      INTEGER NOT NULL REFERENCES users(id),
   feedback_correct BOOLEAN,
   notes            TEXT
+);
+
+-- Supervisor coaching notes pinned to a timestamp in a session's video
+CREATE TABLE annotations (
+  id         SERIAL PRIMARY KEY,
+  session_id INTEGER NOT NULL REFERENCES sessions(id),
+  author_id  INTEGER NOT NULL REFERENCES users(id),
+  t_ms       INTEGER NOT NULL,
+  kind       TEXT NOT NULL DEFAULT 'info' CHECK (kind IN ('positive', 'warning', 'info')),
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- E6: audit trail for access to sensitive data

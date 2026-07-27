@@ -7,6 +7,15 @@ export function getTaskLabel(taskType?: string): string {
     return labels[taskType] || taskType || 'Unknown';
 }
 
+export function getUploadTaskLabel(taskType?: string): string {
+    const labels: Record<string, string> = {
+        hand: 'Hand Roll Practice',
+        sweep: 'Sweep Width / Speed Practice'
+    };
+    if (!taskType) return 'Unknown';
+    return labels[taskType] || taskType || 'Unknown';
+}
+
 export function getStatusLabel(status: string): string {
     const labels: Record<string, string> = {
         'active': 'Active',
