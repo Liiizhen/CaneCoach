@@ -158,6 +158,43 @@ def _geometry(kp):
     return angle, grip_off
 
 
+ANK_VIS = 0.5   # ankles gate harder: the model reports honest low conf when feet leave frame
+
+
+def _step_signals(kp):
+    """Gait signals for the out-of-step rule (needs the 14-kpt student), or None.
+
+    step : (L_ankle_y - R_ankle_y) / torso length — oscillates as steps alternate;
+           extrema mark step events, sign says which foot is planted forward
+    latL/latR : lateral offset of each ankle from the hip midline (image-right
+           positive), normalized like grip_off
+    tip  : the cane tip's lateral offset on the same axis. Out of step per the
+           client's definition = tip on the SAME side as the stepping foot.
+    """
+    if kp is None or len(kp) < 14:
+        return None
+    ok = lambda i, v=VIS: kp[i, 2] >= v
+    if not (ok(2) and ok(3) and ok(7) and ok(12, ANK_VIS) and ok(13, ANK_VIS)):
+        return None
+    hip_mid = (kp[2, :2] + kp[3, :2]) / 2
+    if ok(0) and ok(1):
+        torso = float(np.linalg.norm(hip_mid - (kp[0, :2] + kp[1, :2]) / 2))
+    else:
+        torso = float(np.linalg.norm(kp[3, :2] - kp[2, :2])) * 1.6
+    if torso < 1e-3:
+        return None
+    if ok(10) and ok(11):
+        norm = float(np.linalg.norm(kp[11, :2] - kp[10, :2]))
+    else:
+        norm = float(np.linalg.norm(kp[3, :2] - kp[2, :2])) * 1.3
+    norm = max(norm, 1e-3)
+    step = float((kp[12, 1] - kp[13, 1]) / torso)
+    lat_l = float((kp[12, 0] - hip_mid[0]) / norm)
+    lat_r = float((kp[13, 0] - hip_mid[0]) / norm)
+    tip = float((kp[7, 0] - hip_mid[0]) / norm)
+    return step, lat_l, lat_r, tip
+
+
 _hand21_sess = None
 
 
@@ -213,13 +250,15 @@ def _sweep_events(video_path):
         blob, scale, dx, dy = _letterbox(f)
         kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
         body_angle = grip_off = np.nan
+        gait = None
         if kp is not None:
             body_angle, grip_off = _geometry(kp)
+            gait = _step_signals(kp)
             if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
                 ka = _knuckle_angle(f, kp)
                 if ka is not None:
                     knuckles.append((t, ka))
-        for e in guide.update(t, body_angle=body_angle, grip_off=grip_off):
+        for e in guide.update(t, body_angle=body_angle, grip_off=grip_off, gait=gait):
             events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
     cap.release()
 
@@ -433,7 +472,8 @@ def sweep_live_frame(frame, t: float, guide) -> dict:
     body_angle = grip_off = np.nan
     if kp is not None:
         body_angle, grip_off = _geometry(kp)
-    events = guide.update(t, body_angle=body_angle, grip_off=grip_off)
+    events = guide.update(t, body_angle=body_angle, grip_off=grip_off,
+                          gait=_step_signals(kp))
     out_kp = None
     if kp is not None:
         out_kp = [[round(float(x) / W, 4), round(float(y) / H, 4), round(float(c), 2)]
