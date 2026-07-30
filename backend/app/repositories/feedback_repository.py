@@ -1,7 +1,7 @@
 """FeedbackEventRepository — persistence for CV feedback events (E5, Fig 8)."""
 from app.db import get_connection
 
-KINDS = ("roll", "width", "speed", "drift", "hand", "rhythm")
+KINDS = ("roll", "width", "speed", "drift", "hand", "rhythm", "step")
 
 
 def ensure_schema():
