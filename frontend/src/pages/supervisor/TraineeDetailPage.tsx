@@ -126,10 +126,14 @@ export function TraineeDetailPage() {
                   }`}>
                     {(session as any).reviewed ? 'Reviewed' : 'Not reviewed'}
                   </span>
-                  {session.status === 'live' && (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--color-success)]/10 text-[var(--color-success)]">
-                      Live now
-                    </span>
+                  {(session.status === 'live' || (session as any).status === 'streaming') && (
+                    <Link
+                      to={`/supervisor/live/${session.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--color-success)]/10 text-[var(--color-success)] hover:bg-[var(--color-success)]/20"
+                    >
+                      ● Live now — watch
+                    </Link>
                   )}
                 </div>
                 <div className="flex items-center gap-4 mt-1 text-xs text-[var(--color-text-secondary)]">

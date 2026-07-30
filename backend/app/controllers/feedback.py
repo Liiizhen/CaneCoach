@@ -7,6 +7,8 @@ Also hosts the live-practice WebSocket (E3/E4): the browser streams webcam JPEG
 frames; per the session's task_type we run the sweep student (ONNX) or MediaPipe
 hand pipeline per frame and push back keypoints + spoken-cue events.
 """
+import base64
+import json
 import os
 import shutil
 import tempfile
@@ -297,6 +299,63 @@ def delete_annotation(
     annotation_repository.delete(annotation_id)
 
 
+# Supervisor live-monitor (US2.5): read-only mirrors of active trainee streams.
+# In-memory is fine — watchers only make sense while the trainee socket lives
+# in this same process.
+_watchers: dict[int, set] = {}
+
+
+async def _forward_to_watchers(session_id: int, jpeg: bytes, out: dict):
+    ws_set = _watchers.get(session_id)
+    if not ws_set:
+        return
+    packet = json.dumps({**out, "frame": base64.b64encode(jpeg).decode()})
+    for w in list(ws_set):
+        try:
+            await w.send_text(packet)
+        except Exception:
+            ws_set.discard(w)
+
+
+async def _notify_watchers_end(session_id: int):
+    for w in list(_watchers.get(session_id, ())):
+        try:
+            await w.send_json({"end": True})
+        except Exception:
+            pass
+
+
+@router.websocket("/sessions/{session_id}/stream/watch")
+async def live_stream_watch(ws: WebSocket, session_id: int, token: str = ""):
+    """Supervisor live-monitor (US2.5): joins a trainee's live session read-only
+    and receives the same frames, keypoints and cues the trainee sees. Access
+    is the standard session rule (linked supervisors / owner / admin)."""
+    payload = auth_service.decode_token(token)
+    user = user_repository.get_by_id(int(payload["sub"])) if payload else None
+    session = session_service.get_session(session_id)
+    if user is None or session is None:
+        await ws.close(code=4401)
+        return
+    try:
+        access_control_service.require_session_access(user, session, "watch_ws")
+    except HTTPException:
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    _watchers.setdefault(session_id, set()).add(ws)
+    try:
+        while True:
+            await ws.receive_text()        # keepalives ignored; raises on disconnect
+    except WebSocketDisconnect:
+        pass
+    finally:
+        ws_set = _watchers.get(session_id)
+        if ws_set is not None:
+            ws_set.discard(ws)
+            if not ws_set:
+                _watchers.pop(session_id, None)
+
+
 @router.websocket("/sessions/{session_id}/stream/ws")
 async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     """Live practice: binary JPEG frames in -> per-frame keypoints + cues out.
@@ -339,9 +398,11 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
                 fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
                               "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})
             await ws.send_json(out)
+            await _forward_to_watchers(session_id, data, out)
     except WebSocketDisconnect:
         pass
     finally:
+        await _notify_watchers_end(session_id)
         if hand is not None:
             hand.close()
         try:
