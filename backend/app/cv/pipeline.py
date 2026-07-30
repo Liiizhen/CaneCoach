@@ -94,9 +94,15 @@ def _letterbox(frame, size=None):
     return blob.transpose(2, 0, 1)[None], scale, dx, dy
 
 
-def _decode(out, scale, dx, dy, nk=12):
-    """ONNX (1, 5+3*nk, nA) -> best-conf nk kpts in original-frame pixels, or None."""
+def _decode(out, scale, dx, dy, nk=None):
+    """ONNX (1, 5+3*nk, nA) -> best-conf nk kpts in original-frame pixels, or None.
+
+    nk defaults to whatever the model output carries ((C-5)//3), so the student
+    can swap between 12- and 14-kpt exports via STUDENT_ONNX without code changes.
+    """
     o = out[0]
+    if nk is None:
+        nk = (o.shape[0] - 5) // 3
     conf = o[4]
     best = int(conf.argmax())
     if conf[best] < CONF:
