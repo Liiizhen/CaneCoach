@@ -19,6 +19,7 @@ import { ReviewPage } from './pages/supervisor/ReviewPage';
 import { TraineeDetailPage } from './pages/supervisor/TraineeDetailPage';
 import { ReviewsPage } from './pages/supervisor/ReviewsPage';
 import { TraineesPage } from './pages/supervisor/TraineesPage';
+import { LiveWatchPage } from './pages/supervisor/LiveWatchPage';
 import { NotFoundPage } from './pages/public/NotFoundPage';
 import { useAuthStore } from './stores/authStore';
 import { useFocusAnnouncer } from './hooks/useFocusAnnouncer';
@@ -53,6 +54,7 @@ function AppContent() {
         <Route path="reviews" element={<ReviewsPage />} />
         <Route path="trainees" element={<TraineesPage />} />
         <Route path="trainee/:traineeId" element={<TraineeDetailPage />} />
+        <Route path="live/:sessionId" element={<LiveWatchPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
