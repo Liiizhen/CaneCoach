@@ -38,7 +38,7 @@ CREATE TABLE sessions (
 CREATE TABLE feedback_events (
   id          SERIAL PRIMARY KEY,
   session_id  INTEGER NOT NULL REFERENCES sessions(id),
-  kind        TEXT NOT NULL CHECK (kind IN ('roll', 'width', 'speed', 'drift', 'hand', 'rhythm')),
+  kind        TEXT NOT NULL CHECK (kind IN ('roll', 'width', 'speed', 'drift', 'hand', 'rhythm', 'step')),
   cue         TEXT,             -- spoken text, e.g. "a little wider"
   value       REAL,
   confidence  REAL,
