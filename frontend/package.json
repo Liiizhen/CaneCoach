@@ -19,7 +19,7 @@
     "react-dom": "^19.2.6",
     "react-dropzone": "^15.0.0",
     "react-hook-form": "^7.80.0",
-    "react-router-dom": "^7.18.0",
+    "react-router-dom": "^7.18.2",
     "recharts": "^3.8.1",
     "tailwindcss": "^4.3.1",
     "tslib": "^2.8.1",
