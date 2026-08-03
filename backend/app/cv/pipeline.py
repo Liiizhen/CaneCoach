@@ -238,29 +238,31 @@ def _sweep_events(video_path):
     in_name = sess.get_inputs()[0].name
     guide = FarGuidance()
     cap = cv2.VideoCapture(video_path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    events, fi = [], -1
-    knuckles = []                        # (t, knuckle_deg) for the rolling check
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        fi += 1
-        t = fi / fps
-        blob, scale, dx, dy = _letterbox(f)
-        kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
-        body_angle = grip_off = np.nan
-        gait = None
-        if kp is not None:
-            body_angle, grip_off = _geometry(kp)
-            gait = _step_signals(kp)
-            if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
-                ka = _knuckle_angle(f, kp)
-                if ka is not None:
-                    knuckles.append((t, ka))
-        for e in guide.update(t, body_angle=body_angle, grip_off=grip_off, gait=gait):
-            events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
-    cap.release()
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
+        events, fi = [], -1
+        knuckles = []                        # (t, knuckle_deg) for the rolling check
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                break
+            fi += 1
+            t = fi / fps
+            blob, scale, dx, dy = _letterbox(f)
+            kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
+            body_angle = grip_off = np.nan
+            gait = None
+            if kp is not None:
+                body_angle, grip_off = _geometry(kp)
+                gait = _step_signals(kp)
+                if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
+                    ka = _knuckle_angle(f, kp)
+                    if ka is not None:
+                        knuckles.append((t, ka))
+            for e in guide.update(t, body_angle=body_angle, grip_off=grip_off, gait=gait):
+                events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
+    finally:
+        cap.release()
 
     # rolling post-pass: SUSTAINED high knuckle-line oscillation -> "do not
     # roll" + suppress misleading cues. Two guards against tracker noise
@@ -353,62 +355,76 @@ class HandTarget:
         return idx
 
 
+_rtm_hand = None
+
+
+def _get_rtm_hand():
+    global _rtm_hand
+    if _rtm_hand is None:
+        from rtmlib import RTMDet, RTMPose
+        _rtm_hand = (
+            RTMDet(RTMDET_HAND, model_input_size=(320, 320), backend="onnxruntime", device="cpu"),
+            RTMPose(RTMPOSE_HAND, model_input_size=(256, 256), backend="onnxruntime", device="cpu"),
+        )
+    return _rtm_hand
+
+
 def _hand_events(video_path):
     """Offline hand analysis: cane grip anchor -> RTMDet hand boxes -> pick the
     cane hand -> 1.3x margin crop -> RTMPose-Hand 21 kpts -> NearGuidance.
 
     Pretrained RTMDet/RTMPose replace MediaPipe here (99% vs 95% cane-hand
     coverage on client-style close-ups); live keeps MediaPipe for latency."""
-    from rtmlib import RTMDet, RTMPose
-    det = RTMDet(RTMDET_HAND, model_input_size=(320, 320), backend="onnxruntime", device="cpu")
-    rtm = RTMPose(RTMPOSE_HAND, model_input_size=(256, 256), backend="onnxruntime", device="cpu")
+    det, rtm = _get_rtm_hand()
     guide = NearGuidance()
     cap = cv2.VideoCapture(video_path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    W = int(cap.get(3)); H = int(cap.get(4))
-    events, fi = [], -1
-    grip = None; last = None
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        fi += 1
-        t = fi / fps
-        if fi % 10 == 0:
-            g = _grip_point(f)
-            if g is not None:
-                grip = g
-        boxes = det(f)
-        if len(boxes):
-            if grip is not None:
-                cts = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in boxes]
-                dists = [float(np.hypot(c[0] - grip[0], c[1] - grip[1])) for c in cts]
-                i = int(np.argmin(dists))
-                side_i = max(boxes[i][2] - boxes[i][0], boxes[i][3] - boxes[i][1])
-                # identity gate: if even the nearest hand sits far from the cane
-                # grip, it is the FREE hand (cane hand missed this frame) - keep
-                # the previous lock instead of jumping across.
-                if dists[i] <= 1.5 * side_i:
-                    last = boxes[i]
-            elif last is None:
-                last = boxes[0]
-        roll2d = np.nan
-        if last is not None:
-            b = last
-            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
-            side = max(b[2] - b[0], b[3] - b[1]) * 1.3
-            x0, y0 = max(int(cx - side / 2), 0), max(int(cy - side / 2), 0)
-            x1, y1 = min(int(cx + side / 2), W), min(int(cy + side / 2), H)
-            if x1 > x0 and y1 > y0:
-                kpts, scores = rtm(f[y0:y1, x0:x1], bboxes=[[0, 0, x1 - x0, y1 - y0]])
-                if len(kpts) and (scores[0] > 0.3).sum() >= 8:
-                    s_, kp = scores[0], kpts[0]
-                    if s_[5] > 0.3 and s_[17] > 0.3:
-                        v = kp[17] - kp[5]
-                        roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-        for e in guide.update(t, roll2d=roll2d, palm3d=np.nan):
-            events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
-    cap.release()
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
+        W = int(cap.get(3)); H = int(cap.get(4))
+        events, fi = [], -1
+        grip = None; last = None
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                break
+            fi += 1
+            t = fi / fps
+            if fi % 10 == 0:
+                g = _grip_point(f)
+                if g is not None:
+                    grip = g
+            boxes = det(f)
+            if len(boxes):
+                if grip is not None:
+                    cts = [((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for b in boxes]
+                    dists = [float(np.hypot(c[0] - grip[0], c[1] - grip[1])) for c in cts]
+                    i = int(np.argmin(dists))
+                    side_i = max(boxes[i][2] - boxes[i][0], boxes[i][3] - boxes[i][1])
+                    # identity gate: if even the nearest hand sits far from the cane
+                    # grip, it is the FREE hand (cane hand missed this frame) - keep
+                    # the previous lock instead of jumping across.
+                    if dists[i] <= 1.5 * side_i:
+                        last = boxes[i]
+                elif last is None:
+                    last = boxes[0]
+            roll2d = np.nan
+            if last is not None:
+                b = last
+                cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+                side = max(b[2] - b[0], b[3] - b[1]) * 1.3
+                x0, y0 = max(int(cx - side / 2), 0), max(int(cy - side / 2), 0)
+                x1, y1 = min(int(cx + side / 2), W), min(int(cy + side / 2), H)
+                if x1 > x0 and y1 > y0:
+                    kpts, scores = rtm(f[y0:y1, x0:x1], bboxes=[[0, 0, x1 - x0, y1 - y0]])
+                    if len(kpts) and (scores[0] > 0.3).sum() >= 8:
+                        s_, kp = scores[0], kpts[0]
+                        if s_[5] > 0.3 and s_[17] > 0.3:
+                            v = kp[17] - kp[5]
+                            roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
+            for e in guide.update(t, roll2d=roll2d, palm3d=np.nan):
+                events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
+    finally:
+        cap.release()
     return events
 
 
@@ -418,34 +434,36 @@ def _hand_events_mediapipe(video_path):
     guide = NearGuidance()
     target = HandTarget()
     cap = cv2.VideoCapture(video_path)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    events, fi = [], -1
-    while True:
-        ok, f = cap.read()
-        if not ok:
-            break
-        fi += 1
-        t = fi / fps
-        im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
-        res = hand.detect_for_video(im, int(t * 1000))
-        roll2d = palm3d = np.nan
-        H, W = f.shape[:2]
-        hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
-        sel = target.pick(f, hands_px)
-        if sel is not None:
-            pts = hands_px[sel]
-            # reject wrist-dragged-onto-cane mis-fits
-            if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
-                v = pts[17] - pts[5]
-                roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-                if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
-                    wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
-                    n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
-                    palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
-        for e in guide.update(t, roll2d=roll2d, palm3d=palm3d):
-            events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
-    cap.release()
-    hand.close()
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
+        events, fi = [], -1
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                break
+            fi += 1
+            t = fi / fps
+            im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
+            res = hand.detect_for_video(im, int(t * 1000))
+            roll2d = palm3d = np.nan
+            H, W = f.shape[:2]
+            hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
+            sel = target.pick(f, hands_px)
+            if sel is not None:
+                pts = hands_px[sel]
+                # reject wrist-dragged-onto-cane mis-fits
+                if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
+                    v = pts[17] - pts[5]
+                    roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
+                    if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
+                        wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
+                        n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
+                        palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
+            for e in guide.update(t, roll2d=roll2d, palm3d=palm3d):
+                events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
+    finally:
+        cap.release()
+        hand.close()
     return events
 
 

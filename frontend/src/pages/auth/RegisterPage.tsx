@@ -57,8 +57,9 @@ export function RegisterPage() {
       // setAuth(result.user, result.token);
       speak('Account created successfully');
       addNotification({ type: 'success', message: 'Account created successfully' });
-      // prefill the login form with what was just registered
-      navigate('/login', { state: { email: data.email, password: data.password, role: data.role } });
+      // prefill the login form with what was just registered (never the password —
+      // router history state is readable by anything running on the page)
+      navigate('/login', { state: { email: data.email, role: data.role } });
     } catch (error: any) {
       if (error.response) {
         const msg = 'Registration failed. Please try again.\n' + error.response.data.detail;

@@ -54,6 +54,7 @@ export function LiveSessionPage() {
 
     return () => {
       stopLiveStream();
+      stopRecording();   // also cancels the compositor animation frame
       if (audioRef.current) {
         audioRef.current.srcObject = null;
       }
@@ -174,7 +175,16 @@ export function LiveSessionPage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const W = canvas.width, H = canvas.height;
+    // the <video> uses object-cover, so the frame is scaled to cover the box and
+    // centre-cropped; normalized coords must go through the same scale/offset
+    const scale = video.videoWidth && video.videoHeight
+      ? Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight)
+      : 1;
+    const W = video.videoWidth ? video.videoWidth * scale : canvas.width;
+    const H = video.videoHeight ? video.videoHeight * scale : canvas.height;
+    const offX = (canvas.width - W) / 2, offY = (canvas.height - H) / 2;
+    const X = (n: number) => offX + n * W;
+    const Y = (n: number) => offY + n * H;
 
     if (d.task === 'sweep' && d.kpts) {
       const kp = d.kpts as number[][];
@@ -183,7 +193,7 @@ export function LiveSessionPage() {
       ctx.strokeStyle = '#ff00ff';
       for (const [a, b] of SWEEP_EDGES) {
         if (ok(a) && ok(b)) {
-          ctx.beginPath(); ctx.moveTo(kp[a][0] * W, kp[a][1] * H); ctx.lineTo(kp[b][0] * W, kp[b][1] * H); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(X(kp[a][0]), Y(kp[a][1])); ctx.lineTo(X(kp[b][0]), Y(kp[b][1])); ctx.stroke();
         }
       }
       // pivot (wrist nearest grip, fallback grip) -> tip
@@ -194,28 +204,28 @@ export function LiveSessionPage() {
           ? wr.reduce((a, b) => (Math.hypot(a[0] - grip[0], a[1] - grip[1]) < Math.hypot(b[0] - grip[0], b[1] - grip[1]) ? a : b))
           : grip;
         ctx.strokeStyle = '#00ff00';
-        ctx.beginPath(); ctx.moveTo(piv[0] * W, piv[1] * H); ctx.lineTo(tip[0] * W, tip[1] * H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X(piv[0]), Y(piv[1])); ctx.lineTo(X(tip[0]), Y(tip[1])); ctx.stroke();
       }
       // 12-kpt schema: 0-3 torso, 4-5 wrists, 6 grip, 7 tip, 8-9 elbows, 10-11 shoulder edges
       const cols = ['#00c8ff', '#00c8ff', '#00c8ff', '#00c8ff', '#ffa500', '#ffa500', '#ffff00', '#ff3030',
                     '#ff00ff', '#ff00ff', '#00ff00', '#00ff00'];
       if (kp.length > 11 && kp[10][2] >= 0.3 && kp[11][2] >= 0.3) {
         ctx.strokeStyle = '#00ff00'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(kp[10][0] * W, kp[10][1] * H); ctx.lineTo(kp[11][0] * W, kp[11][1] * H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X(kp[10][0]), Y(kp[10][1])); ctx.lineTo(X(kp[11][0]), Y(kp[11][1])); ctx.stroke();
       }
       kp.forEach((p, i) => {
-        if (p[2] >= 0.3) { ctx.fillStyle = cols[i] ?? '#ffffff'; ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 5, 0, 7); ctx.fill(); }
+        if (p[2] >= 0.3) { ctx.fillStyle = cols[i] ?? '#ffffff'; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 5, 0, 7); ctx.fill(); }
       });
     } else if (d.task === 'hand' && d.lm) {
       const lm = d.lm as number[][];
       ctx.strokeStyle = '#00dc78'; ctx.lineWidth = 2;
       for (const [a, b] of HAND_EDGES) {
-        ctx.beginPath(); ctx.moveTo(lm[a][0] * W, lm[a][1] * H); ctx.lineTo(lm[b][0] * W, lm[b][1] * H); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(X(lm[a][0]), Y(lm[a][1])); ctx.lineTo(X(lm[b][0]), Y(lm[b][1])); ctx.stroke();
       }
       ctx.strokeStyle = '#ff00ff'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(lm[5][0] * W, lm[5][1] * H); ctx.lineTo(lm[17][0] * W, lm[17][1] * H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(X(lm[5][0]), Y(lm[5][1])); ctx.lineTo(X(lm[17][0]), Y(lm[17][1])); ctx.stroke();
       ctx.fillStyle = '#ff3030';
-      lm.forEach((p) => { ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 3, 0, 7); ctx.fill(); });
+      lm.forEach((p) => { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 3, 0, 7); ctx.fill(); });
     }
   };
 
@@ -271,7 +281,8 @@ export function LiveSessionPage() {
       speak('Live analysis disconnected');
       addNotification({ type: 'warning', message: 'Live analysis disconnected' });
       setIsStreaming(false);
-      setStreamStatus('not started');
+      setStreamStatus('disconnected');   // NOT 'not started' — that disables Stop and strands the user
+      setMessage('Live analysis disconnected. Press Stop Session to end the session.');
       stopCamera();          // camera must not stay on when not streaming
     };
 
@@ -585,11 +596,11 @@ export function LiveSessionPage() {
                         ? 'text-[var(--color-danger)]'
                         : 'text-[var(--color-success)]'
                   }`}
-                  aria-live="polite"
+                  aria-live="off"
                 >
                   {liveRoll == null ? '—' : `${liveRoll > 0 ? '+' : ''}${Math.round(liveRoll)}°`}
                 </span>
-                <p className={`text-sm font-medium ${
+                <p aria-live="polite" className={`text-sm font-medium ${
                   liveRoll == null
                     ? 'text-[var(--color-text-muted)]'
                     : Math.abs(liveRoll) > ROLL_LIMIT

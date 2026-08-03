@@ -1,16 +1,23 @@
 """Auth business logic for Sprint 1 accounts, password hashing, and JWTs."""
 from datetime import datetime, timedelta, timezone
 import hashlib
+import logging
 import os
 import uuid
 
 import jwt
 from passlib.context import CryptContext
+from passlib.exc import UnknownHashError
 
 from app.repositories import user_repository
 
 ROLES = {"trainee", "supervisor", "admin"}
-JWT_SECRET = os.environ.get("JWT_SECRET", "dev-only-change-me-at-least-32-bytes")
+DEV_JWT_SECRET = "dev-only-change-me-at-least-32-bytes"
+JWT_SECRET = os.environ.get("JWT_SECRET", DEV_JWT_SECRET)
+if JWT_SECRET == DEV_JWT_SECRET:
+    logging.getLogger(__name__).warning(
+        "JWT_SECRET is the public dev default - set JWT_SECRET before any real deployment"
+    )
 JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.environ.get("JWT_EXPIRE_MINUTES", "120"))
 
@@ -38,7 +45,12 @@ def _verify_password(password: str, stored_hash: str) -> bool:
     # First accept the old demo hash, then the real bcrypt path for new users.
     if stored_hash == _legacy_sha256(password):
         return True
-    return pwd_context.verify(password, stored_hash)
+    try:
+        return pwd_context.verify(password, stored_hash)
+    except UnknownHashError:
+        # Wrong password against a not-yet-migrated legacy account: passlib cannot
+        # parse the SHA-256 hash, and that is a failed login, not a server error.
+        return False
 
 
 def _is_legacy_hash(password: str, stored_hash: str) -> bool:
@@ -73,6 +85,8 @@ def _public_user(user: dict) -> dict:
 def register(email: str, password: str, role: str, full_name: str | None = None) -> dict:
     if role not in ROLES:
         role = "trainee"
+    # Stored lowercased so supervisor linking (which lowercases) always matches.
+    email = email.strip().lower()
     if user_repository.get_by_email(email):
         raise EmailTaken()
     user = user_repository.create(email, _hash(password), role, full_name)
@@ -80,7 +94,7 @@ def register(email: str, password: str, role: str, full_name: str | None = None)
 
 
 def login(email: str, password: str):
-    user = user_repository.get_by_email(email)
+    user = user_repository.get_by_email(email.strip().lower())
     if user is None or not _verify_password(password, user["password_hash"]):
         return None
     if _is_legacy_hash(password, user["password_hash"]):

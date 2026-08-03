@@ -28,7 +28,7 @@ export function RecordPage() {
           aria-label="Record with Camera"
           data-announce="Record with Camera option, Use your device camera to record in real time"
           onClick={() => navigate('/trainee/record/live')}
-          onKeyDown={(e) => { if (e.key === 'Enter') navigate('/trainee/record/live'); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/trainee/record/live'); } }}
         >
           <Camera size={48} className="text-[var(--color-accent)]" />
           <h3 className="text-lg font-semibold text-[var(--color-text-primary)]">Record with Camera</h3>
@@ -42,7 +42,7 @@ export function RecordPage() {
           aria-label="Upload Existing Video"
           data-announce="Upload Existing Video option, Upload a pre-recorded video file for analysis, Supports MP4, MOV, and AVI · Max file size: 500 MB"
           onClick={() => navigate('/trainee/record/upload')}
-          onKeyDown={(e) => { if (e.key === 'Enter') navigate('/trainee/record/upload'); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/trainee/record/upload'); } }}
         >
           <Upload size={48} className="text-[var(--color-accent)]" />
           <h3 className="text-lg font-semibold text-[var(--color-text-primary)]">Upload Existing Video</h3>

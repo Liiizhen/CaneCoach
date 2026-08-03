@@ -42,7 +42,9 @@ export function Modal({ isOpen, onClose, title, size = 'md', children }: ModalPr
   // re-render and refocusing here would steal focus from the input.
   useEffect(() => {
     if (isOpen) {
+      const previous = document.activeElement as HTMLElement | null;
       dialogRef.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
+      return () => previous?.focus();   // put focus back where it came from on close
     }
   }, [isOpen]);
 

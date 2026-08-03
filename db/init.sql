@@ -84,6 +84,8 @@ CREATE TABLE audit_log (
 
 -- Seed accounts for local dev. Password for both is "password" (SHA-256 below);
 -- placeholder hashing only — replace with bcrypt (CC-2).
+-- DEV-ONLY FIXTURES: these two accounts and the link below exist so markers/demos
+-- have something to log into. Never load this file into a real deployment.
 INSERT INTO users (full_name, email, password_hash, role) VALUES
 ('Demo Trainee',    'trainee@example.com',    '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'trainee'),
 ('Demo Supervisor', 'supervisor@example.com', '5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8', 'supervisor');
