@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import os
+import time
 
 from app.services import access_control_service, auth_service
 
@@ -20,6 +21,27 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 SUPERVISOR_INVITE_CODE = os.environ.get("SUPERVISOR_INVITE_CODE", "DONUT-COACH-2026")
+
+# Brute-force throttle. In-process only (one backend container in this deployment);
+# deliberately lenient so a user retyping a password is never locked out.
+LOGIN_MAX_FAILURES = 10
+LOGIN_WINDOW_SECONDS = 300
+LOGIN_LOCKOUT_SECONDS = 60
+_login_failures: dict[str, list[float]] = {}
+
+
+def _throttle_key(email: str) -> str:
+    return email.strip().lower()
+
+
+def _recent_failures(key: str) -> list[float]:
+    cutoff = time.monotonic() - LOGIN_WINDOW_SECONDS
+    recent = [t for t in _login_failures.get(key, []) if t > cutoff]
+    if recent:
+        _login_failures[key] = recent
+    else:
+        _login_failures.pop(key, None)
+    return recent
 
 
 class RegisterRequest(BaseModel):
@@ -51,9 +73,15 @@ def register(body: RegisterRequest):
 
 @router.post("/login")
 def login(body: LoginRequest):
+    key = _throttle_key(body.email)
+    failures = _recent_failures(key)
+    if len(failures) >= LOGIN_MAX_FAILURES and time.monotonic() - failures[-1] < LOGIN_LOCKOUT_SECONDS:
+        raise HTTPException(status_code=429, detail="too many failed logins, try again in a minute")
     result = auth_service.login(body.email, body.password)
     if result is None:
+        _login_failures.setdefault(key, []).append(time.monotonic())
         raise HTTPException(status_code=401, detail="invalid credentials")
+    _login_failures.pop(key, None)
     return result
 
 

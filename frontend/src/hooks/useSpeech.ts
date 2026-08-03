@@ -8,7 +8,8 @@ export function useSpeech() {
 
   const speak = useCallback((text: string) => {
     if (!text || !speechEnabled) return;
-    window.speechSynthesis.cancel();
+    // queue, never cancel: rapid live cues must not cut each other into fragments.
+    // Use cancel() explicitly when an interruption is actually wanted.
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = speechRate;
     utterance.pitch = 1;

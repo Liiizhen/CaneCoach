@@ -1,4 +1,4 @@
-import { forwardRef } from 'react';
+import { forwardRef, useId } from 'react';
 import type { SelectHTMLAttributes } from 'react';
 
 interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
@@ -9,7 +9,8 @@ interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
   ({ label, error, options, id, className = '', ...props }, ref) => {
-    const selectId = id || `select-${label?.toLowerCase().replace(/\s+/g, '-')}`;
+    const autoId = useId();
+    const selectId = id || `select-${autoId}`;
 
     return (
       <div className="flex flex-col gap-1.5">
@@ -21,6 +22,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
         <select
           ref={ref}
           id={selectId}
+          // no visible label -> the select would be nameless; callers can still
+          // override with their own aria-label through {...props}
+          aria-label={label ? undefined : 'Select an option'}
           aria-invalid={!!error}
           data-announce={label || 'select'}
           className={`w-full px-3 py-2.5 text-sm bg-[var(--color-bg-tertiary)] border text-[var(--color-text-primary)] rounded-[var(--radius-button)] transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)] focus:border-transparent ${

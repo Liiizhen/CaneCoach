@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Radio } from 'lucide-react';
 
 // US2.5 supervisor live-monitor: read-only mirror of a trainee's live session.
@@ -16,6 +16,7 @@ interface Cue { t: number; kind: string; cue: string }
 
 export function LiveWatchPage() {
   const { sessionId } = useParams();
+  const navigate = useNavigate();
   const imgRef = useRef<HTMLImageElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -110,9 +111,9 @@ export function LiveWatchPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="flex items-center justify-between mb-4">
-        <Link to={-1 as any} className="flex items-center gap-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]">
+        <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]" data-announce="Back button">
           <ArrowLeft size={18} /> Back
-        </Link>
+        </button>
         <span className={`flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium ${
           state === 'live'
             ? 'bg-[var(--color-success)]/10 text-[var(--color-success)]'

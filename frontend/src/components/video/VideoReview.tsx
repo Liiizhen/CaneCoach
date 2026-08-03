@@ -115,6 +115,15 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
     seek(getTimeFromEvent(e.touches[0].clientX));
   };
 
+  const handleScrubberKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); seek(currentTime - 1); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); seek(currentTime + 1); }
+    else if (e.key === 'PageDown') { e.preventDefault(); seek(currentTime - 5); }
+    else if (e.key === 'PageUp') { e.preventDefault(); seek(currentTime + 5); }
+    else if (e.key === 'Home') { e.preventDefault(); seek(0); }
+    else if (e.key === 'End') { e.preventDefault(); seek(duration); }
+  };
+
   useEffect(() => {
     if (!isDragging) return;
     const handleMouseMove = (e: MouseEvent) => {
@@ -263,7 +272,13 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
                   className="absolute bottom-0 left-0 right-0 p-3 flex items-start gap-3 cursor-pointer"
                   style={{ background: `linear-gradient(to top, ${c.bg.replace('0.15', '0.95')}, ${c.bg.replace('0.15', '0.2')})` }}
                   onClick={() => setSelectedAnnotation(null)}
-                  data-announce={`Note from ${ann.coach} at ${ann.timestamp}: ${ann.text}. Click to dismiss.`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+                      e.preventDefault();
+                      setSelectedAnnotation(null);
+                    }
+                  }}
+                  data-announce={`Note from ${ann.coach} at ${ann.timestamp}: ${ann.text}. Press Enter to dismiss.`}
                   role="alert"
                   tabIndex={0}
                 >
@@ -283,7 +298,20 @@ export function VideoReview({ videoSrc, athleteName, sessionName, date, coachNam
 
           <Card padding="md">
             <div className="flex flex-col gap-3">
-              <div ref={progressBarRef} onMouseDown={handleMouseDown} onTouchStart={handleTouchStart} className="relative h-5 cursor-pointer group">
+              <div
+                ref={progressBarRef}
+                onMouseDown={handleMouseDown}
+                onTouchStart={handleTouchStart}
+                onKeyDown={handleScrubberKeyDown}
+                role="slider"
+                tabIndex={0}
+                aria-label="Video position"
+                aria-valuemin={0}
+                aria-valuemax={Math.round(duration)}
+                aria-valuenow={Math.round(currentTime)}
+                aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
+                className="relative h-5 cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]"
+              >
                 <div className="absolute inset-0 flex items-center pointer-events-none">
                   <div className="w-full h-1.5 bg-[var(--color-bg-tertiary)] rounded-full overflow-hidden">
                     <div className="h-full bg-[var(--color-accent)] rounded-full transition-all duration-100" style={{ width: `${progressPct}%` }} />

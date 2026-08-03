@@ -22,6 +22,8 @@ export function getStatusLabel(status: string): string {
         'ended': 'Ended',
         'pending': 'Pending',
         'streaming': 'Live',
+        'live': 'Live',
+        'disconnected': 'Disconnected',
         'not started': 'Not Started',
         'completed': 'Completed',
         'reviewed': 'Reviewed'

@@ -7,3 +7,4 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+backend/app/cv/models/student12_320_int8.onnx

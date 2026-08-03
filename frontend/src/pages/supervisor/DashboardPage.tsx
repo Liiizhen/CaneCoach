@@ -67,7 +67,7 @@ export function SupervisorDashboardPage() {
 
   const stats = [
     { label: 'Linked Trainees', value: linkedTrainees.length, icon: <Users size={24} /> },
-    { label: 'Live Sessions', value: allSessions.length, icon: <Radio size={24} /> },
+    { label: 'Live Sessions', value: allSessions.filter((s: any) => s.status === 'live').length, icon: <Radio size={24} /> },
     // { label: 'Reviews This Week', value: data.reviewsThisWeek, icon: <SquareCheckBig size={24} /> },
   ];
 

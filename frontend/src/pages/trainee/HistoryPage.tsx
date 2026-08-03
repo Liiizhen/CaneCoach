@@ -82,6 +82,7 @@ export function HistoryPage() {
               options={taskOptions}
               value={taskFilter}
               onChange={(e) => setTaskFilter(e.target.value)}
+              aria-label="Filter by task"
               className="w-44"
             />
           </div>
@@ -91,11 +92,14 @@ export function HistoryPage() {
         ) : (
           <div className="flex flex-col gap-2">
             {filteredHistory.map((record) => (
-              <Link
+              <div
                 key={record.id}
+                className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
+              >
+              <Link
                 to={`/trainee/video-review/${record.id}`}
                 state={{ from: '/trainee/history' }}
-                className="flex items-center gap-4 p-4 border border-[var(--color-border)] rounded-[var(--radius-card)] hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 transition-all group"
+                className="flex flex-1 min-w-0 items-center gap-4"
                 data-announce={`${getUploadTaskLabel(record.taskType)} on ${formatDate(record.date)}`}
               >
                 <img
@@ -136,6 +140,8 @@ export function HistoryPage() {
                     {record.coachName && <span>{record.coachName}</span>}
                   </div>
                 </div>
+                <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
+              </Link>
                 <button
                   onClick={(e) => handleDelete(e, record.id)}
                   aria-label={`Delete record ${record.id}`}
@@ -144,8 +150,7 @@ export function HistoryPage() {
                 >
                   <Trash2 size={18} />
                 </button>
-                <ChevronRight size={20} className="text-[var(--color-text-muted)] group-hover:text-[var(--color-primary)] transition-colors shrink-0" />
-              </Link>
+              </div>
             ))}
             {filteredHistory.length === 0 && (
               <p className="text-center text-[var(--color-text-muted)] py-8">No video analysis records found.</p>
