@@ -53,12 +53,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Rules-layer unit tests** (`backend/tests/test_guidance.py`,
-`test_geometry.py` — 36 tests, no stack needed):
+**1. Backend unit tests** (83 tests, no database, milliseconds to run):
 
 ```
-cd backend && pytest tests/test_guidance.py tests/test_geometry.py
+cd backend && pip install pytest httpx2
+pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
+
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 36 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
@@ -67,6 +69,18 @@ silence case, plus sad paths — NaN inputs, detection gaps, feet out of frame,
 ambiguous gait sides, tracker glitches (>150° windows), palm-flip jumps.
 Geometry helpers are checked against hand-built keypoint arrays with
 closed-form expected values (angles, normalized offsets, confidence gating).
+
+*Services* (`test_services.py` — 29 tests): repositories are stubbed with
+`monkeypatch`, so password verification (bcrypt, legacy SHA-256 accounts, and
+the wrong-password path that used to raise a 500), the token lifecycle
+(issue/decode/tamper/revoke/expire), email normalisation and the session
+privacy rule (trainee vs linked supervisor vs admin, plus what gets audited)
+are all tested without a database.
+
+*Controllers* (`test_controllers.py` — 18 tests): real HTTP through FastAPI's
+`TestClient` with services stubbed and auth dependencies overridden — status
+codes and error mapping (400/401/403/404/409/422/429), the admin-never-
+self-service and supervisor-invite gates, and the login throttle.
 
 **2. Frontend unit & component tests** (vitest + testing-library — 13 tests):
 

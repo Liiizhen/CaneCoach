@@ -37,10 +37,10 @@ jobs:
             sleep 3
           done
           [ "$ok" = 1 ] || { echo "database-backed login failed"; exit 1; }
-      - name: Rules-layer unit tests (in-container)
+      - name: Backend unit tests (in-container)
         run: |
-          docker compose exec -T backend pip install -q --user pytest
-          docker compose exec -T backend python -m pytest tests/test_guidance.py tests/test_geometry.py -q
+          docker compose exec -T backend pip install -q --user pytest httpx2
+          docker compose exec -T backend python -m pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py -q
       - name: RBAC E2E tests
         run: |
           pip install pytest requests
