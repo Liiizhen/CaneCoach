@@ -36,6 +36,10 @@ export function ReviewPage() {
       getSessionEvents(sessionId).catch(() => ({ events: [] })),
       getSessionAnnotations(sessionId).catch(() => ({ annotations: [] })),
     ]).then(([s, ev, an]) => {
+      if ((s as any)?.status === 'live') {   // still streaming -> the watch page, replays don't exist yet
+        navigate(`/supervisor/live/${sessionId}`, { replace: true, state: location.state });
+        return;
+      }
       setSession(s);
       setEvents(ev.events ?? []);
       setNotes(an.annotations ?? []);
