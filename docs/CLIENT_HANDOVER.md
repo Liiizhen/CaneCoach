@@ -2,7 +2,9 @@
 
 > Audience: our client and any engineer who operates or extends CaneCoach after
 > the capstone concludes. Companion pages: [`API.md`](API.md) (living API
-> contract), repo `README.md` (quick start), `CONTRIBUTING.md` (dev workflow).
+> contract), [`USER_GUIDE.md`](USER_GUIDE.md) (plain-language guide for
+> trainees and supervisors), repo `README.md` (quick start), `CONTRIBUTING.md`
+> (dev workflow).
 
 ## 1. What the system does
 
@@ -12,10 +14,19 @@ computer vision and speaks immediate corrective cues. A supervisor (O&M
 specialist) can review archived sessions, curate the AI's cues, and leave
 timestamped annotations. Recording is used only for consented review.
 
-Three coached skills, per the agreed scope:
+Coached skills, per the agreed scope:
 1. **Wrist rolling** (close-up hand view) — rolling is a fault to correct
 2. **Sweep width** (far view) — cane arc coverage relative to shoulder width
 3. **Sweep rhythm/speed** (far view)
+4. **Out-of-step / cane–gait coordination** (far view) — the cane tip should
+   tap opposite the stepping foot, per the client's written definition
+
+Deployment expectations confirmed with the client (3 Aug meeting): compute
+runs **server-side** so results are identical on every client device; clients
+only capture video and receive feedback. End-to-end feedback latency must stay
+under **200 ms** — the local Docker deployment measures 40–60 ms. Desktop and
+laptop browsers are in scope (verified on macOS and Windows); mobile phones
+are not required. One active user at a time is sufficient capacity.
 
 ## 2. Architecture
 
@@ -41,8 +52,10 @@ PostgreSQL (users, sessions, events, annotations)
 - Live path: browser streams 480p JPEG over WS with backpressure; backend
   returns keypoints + biomechanical angles + guidance events per frame; the
   frontend draws the skeleton overlay on canvas and speaks cues (TTS).
-- Upload path: multipart video → synchronous analysis → timestamped events
-  rendered on a replay timeline.
+- Upload path: multipart video → ffmpeg normalisation (≤480p/≤30 fps H.264:
+  phone uploads shrink ~15x and analyse ~2x faster, and every archive plays in
+  every browser) → synchronous analysis → timestamped events rendered on a
+  replay timeline.
 
 ## 3. Key design decisions (what & why)
 
@@ -75,13 +88,14 @@ PostgreSQL (users, sessions, events, annotations)
   (public cane dataset + our own clips + client clips). Indoor/webcam close-range
   scenes degrade keypoint precision; a multi-person, multi-environment data
   collection and retrain is the planned mitigation.
-- **Out-of-step (cane–gait coordination) rule** is not yet enabled: ankle
-  keypoints are live in the model, but the heel-strike rule awaits client
-  walking footage with feet in frame for validation.
-- Upload analysis is synchronous (long videos block the request; acceptable at
-  current scale, queue-based workers are the upgrade path).
-- MediaPipe detection rate differs between macOS hosts and Apple-Silicon
-  containers (documented; x86 deployment unaffected).
+- **Out-of-step rule needs feet in frame:** ankle keypoints gate on a 0.5
+  confidence threshold, so the rule silently disables itself when the trainee
+  stands too close for their feet to be visible (by design — pose models
+  hallucinate out-of-frame joints). Camera-placement guidance is in the user
+  guide; sensitivity thresholds remain provisional pending broader footage.
+- Upload analysis is synchronous (long videos block the request; the ffmpeg
+  normalisation pass roughly halves analysis time, and queue-based workers
+  remain the upgrade path for long recordings).
 - One npm advisory remains open by choice: React Router's RSC-mode CSRF does
   not apply to our SPA usage; upgrading to the next major router version is
   deferred until after the final demo.
