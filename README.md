@@ -51,7 +51,35 @@ See `CONTRIBUTING.md` for the git workflow.
 
 ## Tests
 
-RBAC integration tests run against the compose stack:
+Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
+
+**1. Rules-layer unit tests** (`backend/tests/test_guidance.py`,
+`test_geometry.py` — 36 tests, no stack needed):
+
+```
+cd backend && pytest tests/test_guidance.py tests/test_geometry.py
+```
+
+The CV feedback rules are pure functions, so they are driven with synthetic
+signals of known amplitude/period and asserted deterministically: every cue
+band (width/speed/drift/hand/roll/out-of-step) has a firing case AND a
+silence case, plus sad paths — NaN inputs, detection gaps, feet out of frame,
+ambiguous gait sides, tracker glitches (>150° windows), palm-flip jumps.
+Geometry helpers are checked against hand-built keypoint arrays with
+closed-form expected values (angles, normalized offsets, confidence gating).
+
+**2. Frontend unit & component tests** (vitest + testing-library — 13 tests):
+
+```
+cd frontend && npm test
+```
+
+Covers the session display helpers (mappings + unknown/garbage fallbacks),
+Button behaviour (click, disabled, loading), and a regression test pinning
+the live-session routing rule: supervisor lists must send live sessions to
+the watch page, never the replay page.
+
+**3. RBAC E2E integration tests** (11 tests against the real compose stack):
 
 ```
 docker compose up -d
@@ -59,9 +87,11 @@ pip install pytest requests
 pytest backend/tests/test_rbac.py
 ```
 
-They cover registration gates (admin never self-service, supervisor invite
-code), session isolation between trainees, unlinked-supervisor access, and
-annotation write permissions.
+Real HTTP against the running stack — registration gates (admin never
+self-service, supervisor invite code), session isolation between trainees,
+unlinked-supervisor access, and annotation write permissions. External
+dependencies are real here by design (this is the deployment smoke test);
+the unit layers above isolate logic without I/O instead of mocking.
 
 ## Known limitations
 

@@ -23,6 +23,10 @@ jobs:
             sleep 3
           done
           [ "$healthy" = 1 ] || { echo "stack never became healthy"; exit 1; }
+      - name: Rules-layer unit tests (in-container)
+        run: |
+          docker compose exec -T backend pip install -q pytest
+          docker compose exec -T backend python -m pytest tests/test_guidance.py tests/test_geometry.py -q
       - name: RBAC E2E tests
         run: |
           pip install pytest requests
@@ -47,6 +51,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Component and unit tests (vitest)
+        run: npm test
       - run: npm run build
       - name: Dependency security audit (fail on critical)
         run: npm audit --audit-level=critical
