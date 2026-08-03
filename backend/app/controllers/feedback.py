@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 
@@ -77,6 +78,32 @@ def _archive_thumbnail(video_path: str, session_id: int):
         return None                                  # a session without a thumb is fine
 
 
+def _normalise_upload(path):
+    """Transcode an upload to <=480p/<=30fps H.264 before analysis and storage.
+
+    Phone uploads arrive as 1080p-4K/60fps HEVC: 10x the pixels the 320px
+    model input needs, twice the frames the rules need, and HEVC does not play
+    in every browser. One ffmpeg pass fixes all three (client request, 3 Aug
+    meeting: shrink uploads / speed up analysis). Returns the new path, or
+    None to keep the original (ffmpeg missing or codec it cannot read).
+    """
+    out = path + "_norm.mp4"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", path,
+           "-vf", "scale=-2:'min(480,ih)'", "-r", "30",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+           "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out]
+    try:
+        subprocess.run(cmd, check=True, timeout=600,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.getsize(out) > 0:
+            return out
+    except Exception:
+        pass
+    if os.path.exists(out):
+        os.unlink(out)
+    return None
+
+
 @router.post("/upload/video")
 async def upload_and_analyse(
     request: Request,
@@ -102,7 +129,13 @@ async def upload_and_analyse(
     try:
         tmp.write(await video.read())
         tmp.close()
-        events = pipeline.analyse_video(tmp.name, task_type) if analyse else []
+        norm = _normalise_upload(tmp.name)
+        if norm:
+            os.unlink(tmp.name)
+            store_path, suffix = norm, ".mp4"
+        else:
+            store_path = tmp.name
+        events = pipeline.analyse_video(store_path, task_type) if analyse else []
 
         if session_id is None:
             # standalone upload becomes its own (ended) session record
@@ -117,11 +150,12 @@ async def upload_and_analyse(
             if os.path.splitext(name)[0] in (str(session["id"]), f"{session['id']}_thumb"):
                 os.unlink(os.path.join(VIDEOS_DIR, name))   # re-upload leaves no stale twin/thumb
         final_path = os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}")
-        shutil.move(tmp.name, final_path)   # tmp fs -> volume: move, not rename
+        shutil.move(store_path, final_path)   # tmp fs -> volume: move, not rename
         session_repository.set_duration(session["id"], _archive_thumbnail(final_path, session["id"]))
     except Exception:
-        if os.path.exists(tmp.name):
-            os.unlink(tmp.name)
+        for p in (tmp.name, tmp.name + "_norm.mp4"):
+            if os.path.exists(p):
+                os.unlink(p)
         raise
 
     # <video> tags cannot send an Authorization header, so the playback URL
