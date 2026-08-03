@@ -222,8 +222,8 @@ export function SupervisorDashboardPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/supervisor/review/${s.id}`, { state: { from: '/supervisor/dashboard' } })} data-announce={`View Session ${s.id}`}>
-                      View
+                    <Button variant="ghost" size="sm" onClick={() => navigate(s.status === 'live' ? `/supervisor/live/${s.id}` : `/supervisor/review/${s.id}`, { state: { from: '/supervisor/dashboard' } })} data-announce={s.status === 'live' ? `Watch live Session ${s.id}` : `View Session ${s.id}`}>
+                      {s.status === 'live' ? 'Watch live' : 'View'}
                     </Button>
                   </div>
                 </div>
