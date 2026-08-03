@@ -21,6 +21,8 @@ export function LiveSessionPage() {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const drawRafRef = useRef<number | null>(null);
+  const drawTimerRef = useRef<number | null>(null);
+  const drawFnRef = useRef<(() => void) | null>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const frameTimerRef = useRef<number | null>(null);
@@ -45,6 +47,26 @@ export function LiveSessionPage() {
   const ROLL_LIMIT = 45;   // matches NearGuidance R_BAD
 
 
+  // A hidden tab never runs the animation frame the compositor queued, so the
+  // recording would stop dead the moment the user switches window. Restart the
+  // loop in timer mode on the way out, and back on rAF on the way in.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!drawFnRef.current) return;
+      if (drawRafRef.current != null) {
+        cancelAnimationFrame(drawRafRef.current);
+        drawRafRef.current = null;
+      }
+      if (drawTimerRef.current != null) {
+        clearTimeout(drawTimerRef.current);
+        drawTimerRef.current = null;
+      }
+      drawFnRef.current();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
   useEffect(() => {
     document.title = routeSessionId ? 'Live Session - CaneCoach' : 'Practice - CaneCoach';
     speak(routeSessionId ? 'Live session page' : 'Practice page');
@@ -68,6 +90,11 @@ export function LiveSessionPage() {
         cancelAnimationFrame(drawRafRef.current);
         drawRafRef.current = null;
       }
+      if (drawTimerRef.current != null) {
+        clearTimeout(drawTimerRef.current);
+        drawTimerRef.current = null;
+      }
+      drawFnRef.current = null;
       const rec = recorderRef.current;
       recorderRef.current = null;
       if (!rec || rec.state === 'inactive') { resolve(null); return; }
@@ -346,8 +373,16 @@ export function LiveSessionPage() {
             const ov = overlayRef.current;
             if (ov && ov.width > 0) cctx.drawImage(ov, 0, 0, comp.width, comp.height);
           }
-          drawRafRef.current = requestAnimationFrame(draw);
+          // Browsers pause requestAnimationFrame in a hidden tab, which would
+          // freeze the recording on its last frame; timers keep firing (clamped
+          // to ~1 fps), so the archive keeps advancing while the user is away.
+          if (document.hidden) {
+            drawTimerRef.current = window.setTimeout(draw, 66);
+          } else {
+            drawRafRef.current = requestAnimationFrame(draw);
+          }
         };
+        drawFnRef.current = draw;
         draw();
         const compStream = comp.captureStream(15);
         streamRef.current.getAudioTracks().forEach((t) => compStream.addTrack(t));
