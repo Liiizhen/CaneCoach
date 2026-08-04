@@ -84,6 +84,13 @@ PostgreSQL (users, sessions, events, annotations)
 
 ## 5. Known limitations (honest list)
 
+- **Coaching assumes the far-view framing:** the far rules read a torso axis and
+  shoulder-normalised offsets, so they need the trainee square to the camera
+  with the whole body in shot (about 4–6 m back). Measured on the client's
+  labelled set, the system is silent on five of the six good-technique clips;
+  the sixth is filmed close and side-on with the upper body cropped and still
+  produces cues. Camera guidance is in the user guide, but a framing check that
+  refuses to coach on an unusable shot is future work.
 - **Domain coverage:** perception is trained on outdoor, full-body footage
   (public cane dataset + our own clips + client clips). Indoor/webcam close-range
   scenes degrade keypoint precision; a multi-person, multi-environment data
