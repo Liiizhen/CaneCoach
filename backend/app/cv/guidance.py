@@ -43,8 +43,21 @@ CONFIG = {
     # Client definition: the cane tip should be on the side of the REAR foot,
     # i.e. opposite the stepping foot. step signal = ankle-y difference / torso.
     "STEP_DB": 0.12,        # reversal deadband on the step signal (torso units)
-    "STEP_SIG": 0.05,       # |lateral| below this => side ambiguous, skip the event
-    "STEP_BAD": 3,          # mismatched step events (of the last 4) => cue
+    # A real stride swings the ankles far and slowly; keypoint jitter produces
+    # small, fast reversals that clear the deadband but are not steps. Measured
+    # on the client's clips: genuine strides 0.9-1.4 torso units over 0.3-1.1 s,
+    # jitter 0.12-0.5 over 0.02-0.2 s. Without these gates the jitter fills the
+    # 4-step window and a correctly-alternating walk reads as out of step.
+    "STEP_AMP": 0.6,        # half-cycle swing below this is not a stride
+    "STEP_TMIN": 0.2,       # half-cycle shorter than this is not a stride
+    # Mid-swing the tip crosses the body, so its side means nothing there; only
+    # judge an event once both the planted foot and the tip are clearly to one
+    # side. Raised from 0.05 after it let mid-swing events into the window.
+    "STEP_SIG": 0.10,       # |lateral| below this => side ambiguous, skip the event
+    # All four of the last four strides must be on the cane's side. The client's
+    # definition is strict alternation, so a genuine fault is sustained; 3-of-4
+    # let a single mis-detected stride convict a correctly-alternating walk.
+    "STEP_BAD": 4,          # same-side step events (of the last 4) => cue
     # ---- debounce ----
     "COOLDOWN": 2.0,
 }
@@ -141,6 +154,8 @@ class FarGuidance:
         ev = self.step.update(t, gait[0])
         if not ev:
             return
+        if ev["amp"] < c["STEP_AMP"] or ev["dur"] < c["STEP_TMIN"]:
+            return                      # keypoint jitter, not a stride
         step, lat_l, lat_r, tip = self._gait
         # peak > 0: L ankle lower in frame => left foot is the planted/front foot
         front_lat = lat_l if ev["side"] > 0 else lat_r

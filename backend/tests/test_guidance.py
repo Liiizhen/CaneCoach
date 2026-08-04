@@ -251,3 +251,37 @@ class TestRoll:
         g = NearGuidance()
         g.update(0.0, roll2d=10.0)
         assert g.update(0.1, roll2d=-175.0) == []              # ROLL_JUMP gate
+
+
+class TestStepEventGating:
+    """Regression: keypoint jitter used to fill the step window, so a walk that
+    alternates correctly was cued as out of step (found on the client's
+    'arc too wide left / too narrow right' clip, which is not a gait fault)."""
+
+    def test_jitter_sized_reversals_are_not_steps(self):
+        g = FarGuidance()
+        ev = []
+        # amplitude 0.3 (< STEP_AMP) at a fast cadence: real signal shape, but
+        # far too small and quick to be a stride
+        for t, s in triangle(-0.15, 0.15, half_period=0.15, cycles=20):
+            ev += g.update(t, gait=(s, -0.3, 0.3, (-0.3 if s > 0 else 0.3)))
+        assert "step" not in kinds(ev)
+
+    def test_mid_swing_events_are_skipped(self):
+        g = FarGuidance()
+        ev = []
+        # strides are real, but the tip is crossing the midline: no side to judge
+        for t, s in gait_samples(tip_follows_stepping_foot=True, half_period=0.5):
+            step, ll, lr, _ = s
+            ev += g.update(t, gait=(step, ll, lr, 0.02))
+        assert "step" not in kinds(ev)
+
+    def test_one_odd_stride_does_not_convict_a_good_walk(self):
+        g = FarGuidance()
+        ev = []
+        for i, (t, s) in enumerate(gait_samples(tip_follows_stepping_foot=False, half_period=0.5)):
+            step, ll, lr, tip = s
+            if i % 97 == 0:                     # occasional mis-detected side
+                tip = -tip
+            ev += g.update(t, gait=(step, ll, lr, tip))
+        assert "step" not in kinds(ev)
