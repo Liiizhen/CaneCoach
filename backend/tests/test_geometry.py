@@ -83,3 +83,47 @@ class TestStepSignals:
 
     def test_none_input_returns_none(self):
         assert _step_signals(None) is None
+
+
+class TestPivotLock:
+    """The wrist the cane pivots about must not flip frame to frame: the two
+    wrists are a shoulder-width apart, so a flip swings the measured cane angle
+    and the width/speed rules read it as motion."""
+
+    def _kp(self, l_wrist_x, r_wrist_x, grip_x):
+        kp = make_kp()
+        kp[4, 0], kp[5, 0], kp[6, 0] = l_wrist_x, r_wrist_x, grip_x
+        return kp
+
+    def test_holds_its_choice_while_the_wrists_are_close(self):
+        from app.cv.pipeline import PivotLock
+        lock = PivotLock()
+        first = lock.pick(self._kp(118, 122, 121), 0.0)   # right wrist marginally closer
+        idx = lock.idx
+        for i in range(1, 20):                            # jitter flips which is nearest
+            kp = self._kp(118 + (i % 2) * 6, 122 - (i % 2) * 6, 121)
+            lock.pick(kp, i * 0.04)                       # all within one second
+            assert lock.idx == idx
+        assert first is not None
+
+    def test_switches_when_the_other_wrist_is_clearly_closer(self):
+        from app.cv.pipeline import PivotLock
+        lock = PivotLock()
+        lock.pick(self._kp(90, 150, 148), 0.0)            # right wrist holds the cane
+        assert lock.idx == 5
+        lock.pick(self._kp(150, 90, 148), 1.5)            # hand swapped, past the relock
+        assert lock.idx == 4
+
+    def test_falls_back_to_the_grip_when_no_wrist_is_visible(self):
+        from app.cv.pipeline import PivotLock
+        import numpy as np
+        kp = make_kp()
+        kp[4, 2] = kp[5, 2] = 0.0
+        assert np.allclose(PivotLock().pick(kp, 0.0), kp[6, :2])
+
+    def test_geometry_uses_the_supplied_pivot(self):
+        from app.cv.pipeline import _geometry
+        kp = make_kp()
+        a_auto, _ = _geometry(kp)
+        a_left, _ = _geometry(kp, kp[4, :2])              # force the far wrist
+        assert a_auto != a_left
