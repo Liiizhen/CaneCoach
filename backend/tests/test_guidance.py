@@ -285,3 +285,27 @@ class TestStepEventGating:
                 tip = -tip
             ev += g.update(t, gait=(step, ll, lr, tip))
         assert "step" not in kinds(ev)
+
+
+class TestBandMargin:
+    """A value sitting on a band edge is a coin flip, not a fault: coaching a
+    trainee whose sweep is 26.7 deg against a 27 deg band is worse than silence
+    (found on the client's own good-technique clips)."""
+
+    def test_borderline_width_is_not_cued(self):
+        # swings of ~26 deg: inside the 27 deg band but within its margin
+        ev = run_far(triangle(-13.4, 13.4, half_period=1.0, dt=0.02))
+        assert "width" not in kinds(ev)
+
+    def test_just_past_the_margin_is_cued(self):
+        ev = run_far(triangle(-13.0, 13.0, half_period=1.0, dt=0.02))
+        assert "sweep a little wider" in cues(ev)
+
+    def test_clearly_narrow_width_is_still_cued(self):
+        ev = run_far(triangle(-10, 10, half_period=1.0))
+        assert "sweep a little wider" in cues(ev)
+
+    def test_borderline_speed_is_not_cued(self):
+        # half-sweeps just inside the fast band edge
+        ev = run_far(triangle(-22, 22, half_period=CONFIG["T_FAST"] * 0.97))
+        assert "speed" not in kinds(ev)

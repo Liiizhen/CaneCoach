@@ -58,6 +58,13 @@ CONFIG = {
     # definition is strict alternation, so a genuine fault is sustained; 3-of-4
     # let a single mis-detected stride convict a correctly-alternating walk.
     "STEP_BAD": 4,          # same-side step events (of the last 4) => cue
+    # A measured value sitting on a band edge is a coin flip, not a fault: on the
+    # client's good-technique clips the only cues left were a sweep of 26.7 deg
+    # against a 27 deg band and a half-sweep of 0.58 s against 0.60 s. Coaching
+    # on those is worse than silence, so a cue needs to clear its band by this
+    # fraction. The labelled faults are far past it (narrow arcs 19-23 deg,
+    # wide 68-83), so nothing real is lost.
+    "BAND_MARGIN": 0.05,
     # ---- debounce ----
     "COOLDOWN": 2.0,
 }
@@ -177,26 +184,27 @@ class FarGuidance:
         # hand-midline posture check (independent of sweep cycling)
         if grip_off is not None and not np.isnan(grip_off):
             g = self.goff(grip_off)
-            if g is not None and abs(g) > c["HAND_OFF"]:
+            if g is not None and abs(g) > c["HAND_OFF"] * (1 + c["BAND_MARGIN"]):
                 out.append(self.db.fire(t, "hand", "move your hand to the midline", g, conf))
         if body_angle is None or np.isnan(body_angle):
             return [e for e in out if e]
         hc = self.sweep.update(t, self.ang(body_angle))
         if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
             amp = hc["amp"]; dur = hc["dur"]
-            if amp < c["ANG_LO"]:
+            lo, hi = 1 - c["BAND_MARGIN"], 1 + c["BAND_MARGIN"]
+            if amp < c["ANG_LO"] * lo:
                 out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
-            elif amp > c["ANG_HI"]:
+            elif amp > c["ANG_HI"] * hi:
                 out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
-            if dur < c["T_FAST"]:
+            if dur < c["T_FAST"] * lo:
                 out.append(self.db.fire(t, "speed", "slow down", dur, conf))
-            elif dur > c["T_SLOW"]:
+            elif dur > c["T_SLOW"] * hi:
                 out.append(self.db.fire(t, "speed", "a bit faster", dur, conf))
             # drift: turning-point angles should straddle 0 (arc centred on torso)
             self.peaks.append(hc["peak"]); self.peaks = self.peaks[-6:]
             if len(self.peaks) >= 4:
                 m = float(np.mean(self.peaks))
-                if abs(m) > c["DRIFT_DEG"]:
+                if abs(m) > c["DRIFT_DEG"] * (1 + c["BAND_MARGIN"]):
                     side = "right" if m > 0 else "left"
                     out.append(self.db.fire(t, "drift", f"arc off-centre ({side})", m, conf))
         return [e for e in out if e]
