@@ -310,3 +310,41 @@ class TestBandMargin:
         # half-sweeps just inside the fast band edge
         ev = run_far(triangle(-22, 22, half_period=CONFIG["T_FAST"] * 0.97))
         assert "speed" not in kinds(ev)
+
+
+class TestStrideSynchronisedSpeed:
+    """Speed is judged against the walk when strides are available (the
+    client's written ideal: one tap per step; his good clips ratio 1.02-1.07).
+    The absolute clock bands apply only when standing still."""
+
+    def _walk(self, sweep_half, stride_half, seconds=12.0, dt=0.02):
+        g = FarGuidance()
+        ev = []
+        ang = triangle(-22, 22, half_period=sweep_half, dt=dt,
+                       cycles=int(seconds / (2 * sweep_half)) + 1)
+        stp = triangle(-0.4, 0.4, half_period=stride_half, dt=dt,
+                       cycles=int(seconds / (2 * stride_half)) + 1)
+        for (t, a), (_, s) in zip(ang, stp):         # same dt: align by index
+            planted = 0.3 if s > 0 else -0.3
+            gait = (s, 0.3, -0.3, -planted)          # tip opposite: gait is clean
+            ev += g.update(t, body_angle=a, gait=gait)
+        return ev
+
+    def test_fast_but_matched_to_the_walk_is_silent(self):
+        # 0.5 s half-sweeps are inside the absolute "slow down" band, but the
+        # strides are 0.5 s too — one tap per step, exactly the client's ideal.
+        ev = self._walk(sweep_half=0.5, stride_half=0.5)
+        assert "speed" not in kinds(ev)
+
+    def test_sweeping_at_half_the_walk_tempo_cues_faster(self):
+        ev = self._walk(sweep_half=1.0, stride_half=0.5)
+        assert "a bit faster" in cues(ev)
+
+    def test_sweeping_at_twice_the_walk_tempo_cues_slow_down(self):
+        ev = self._walk(sweep_half=0.3, stride_half=0.7)
+        assert "slow down" in cues(ev)
+
+    def test_standing_still_keeps_the_absolute_bands(self):
+        # no gait at all: the original clock-based rule still protects
+        ev = run_far(triangle(-22, 22, half_period=0.4))
+        assert "slow down" in cues(ev)
