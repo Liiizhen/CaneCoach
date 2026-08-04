@@ -28,13 +28,15 @@ CONFIG = {
     # A sweep half-cycle outside [SYNC_LO, SYNC_HI] x the recent median stride
     # cues; the absolute bands below remain only as the standing-still fallback
     # (stationary practice has no stride to compare against).
-    # The client never supplied a labelled SPEED fault, so this band cannot be
-    # calibrated tight: it is set conservatively OUTSIDE everything his footage
-    # produces (good clips 1.02-1.07; his width/gait fault clips reach 2.1 as a
-    # side-effect of their own faults, which the width/step cues already own).
-    # Tighten once an O&M-graded speed-fault exemplar exists.
-    "SYNC_LO": 0.40,       # sweep tempo under 2/5 of the walk => "slow down"
-    "SYNC_HI": 2.50,       # sweep tempo over 2.5 strides => "a bit faster"
+    # Stride-synchronised speed judgement is POSTPONED (decision 2026-08-06):
+    # every clip the client supplied sits at a tempo ratio of ~1, so there is
+    # no exemplar to calibrate a band against, and the local ratio estimate has
+    # heavy-tailed noise from occasionally missed turning points. While strides
+    # are detected the speed rule therefore stays silent; the absolute clock
+    # bands below apply to stationary practice only.
+    "SYNC_SPEED": False,   # enable after redesign (window-robust estimator)
+    "SYNC_LO": 0.40,
+    "SYNC_HI": 2.50,
     "SYNC_WIN": 5.0,       # strides older than this no longer represent the walk
     "T_FAST": 0.6,         # standing fallback: half-sweep faster => "slow down"
     "T_SLOW": 1.6,         # standing fallback: half-sweep slower => "a bit faster"
@@ -222,17 +224,15 @@ class FarGuidance:
             self.sweep_durs = [(ts, d) for (ts, d) in self.sweep_durs if t - ts <= c["SYNC_WIN"]]
             strides = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
             sweeps = [d for (ts, d) in self.sweep_durs]
-            if len(strides) >= 3 and len(sweeps) >= 3:   # medians of 2 are guesses
-                # walking: one tap per step is the target, so compare TEMPO to
-                # TEMPO — median of recent sweeps vs median of recent strides.
-                # (Judging each half-cycle alone against the stride median cues
-                # on the +/-30% variance every normal sweep has; the client's
-                # good clips sit at a median ratio of 1.02-1.07.)
-                ratio = float(np.median(sweeps)) / float(np.median(strides))
-                if ratio < c["SYNC_LO"]:
-                    out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
-                elif ratio > c["SYNC_HI"]:
-                    out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
+            if strides:
+                # walking: tempo-synchronised judgement is postponed (see
+                # SYNC_SPEED above) — better silent than miscalibrated.
+                if c.get("SYNC_SPEED") and len(strides) >= 3 and len(sweeps) >= 3:
+                    ratio = float(np.median(sweeps)) / float(np.median(strides))
+                    if ratio < c["SYNC_LO"]:
+                        out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
+                    elif ratio > c["SYNC_HI"]:
+                        out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
             elif not strides:
                 # genuinely stationary practice: the clock bands still apply.
                 # (Any detected stride suppresses them instead — during walk

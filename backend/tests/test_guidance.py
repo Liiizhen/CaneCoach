@@ -330,27 +330,30 @@ class TestStrideSynchronisedSpeed:
             ev += g.update(t, body_angle=a, gait=gait)
         return ev
 
-    def test_fast_but_matched_to_the_walk_is_silent(self):
-        # 0.5 s half-sweeps are inside the absolute "slow down" band, but the
-        # strides are 0.5 s too — one tap per step, exactly the client's ideal.
-        ev = self._walk(sweep_half=0.5, stride_half=0.5)
-        assert "speed" not in kinds(ev)
+    def test_walking_never_produces_speed_cues_while_postponed(self):
+        # Decision 2026-08-06: every client clip sits at tempo ratio ~1 and no
+        # speed-fault exemplar exists, so speed judgement while walking is
+        # postponed entirely — fast, slow or matched, the walk stays silent.
+        for sweep_half, stride_half in ((0.5, 0.5), (1.5, 0.5), (0.25, 0.75)):
+            ev = self._walk(sweep_half=sweep_half, stride_half=stride_half)
+            # before the first stride lands the system cannot know a walk has
+            # begun, so ignore that boot window; once strides exist, silence.
+            after = [e for e in ev if e["t"] > 2 * stride_half + 0.5]
+            assert "speed" not in kinds(after), (sweep_half, stride_half)
 
-    def test_sweeping_far_slower_than_the_walk_cues_faster(self):
-        # one sweep per three steps: unmistakably out of sync
-        ev = self._walk(sweep_half=1.5, stride_half=0.5)
+    def test_sync_rule_still_works_when_reenabled(self):
+        # the postponed implementation stays testable behind its flag
+        import copy
+        from app.cv.guidance import CONFIG as _C
+        cfg = copy.deepcopy(_C); cfg["SYNC_SPEED"] = True
+        g = FarGuidance(cfg)
+        ev = []
+        ang = triangle(-22, 22, half_period=1.5, dt=0.02, cycles=5)
+        stp = triangle(-0.4, 0.4, half_period=0.5, dt=0.02, cycles=15)
+        for (t, a), (_, s2) in zip(ang, stp):
+            planted = 0.3 if s2 > 0 else -0.3
+            ev += g.update(t, body_angle=a, gait=(s2, 0.3, -0.3, -planted))
         assert "a bit faster" in cues(ev)
-
-    def test_double_tempo_is_tolerated_without_a_speed_exemplar(self):
-        # ratio 2 appears on the client's WIDTH-fault clip as a side-effect of
-        # the wide arc; without a labelled speed fault the band must not fire
-        # there — the width cue owns that clip.
-        ev = self._walk(sweep_half=1.0, stride_half=0.5)
-        assert "speed" not in kinds(ev)
-
-    def test_sweeping_at_triple_the_walk_tempo_cues_slow_down(self):
-        ev = self._walk(sweep_half=0.25, stride_half=0.75)
-        assert "slow down" in cues(ev)
 
     def test_standing_still_keeps_the_absolute_bands(self):
         # no gait at all: the original clock-based rule still protects
