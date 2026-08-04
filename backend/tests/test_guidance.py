@@ -177,14 +177,15 @@ class TestHandMidline:
 # ------------------------------------------------------- out-of-step (gait)
 
 def gait_samples(tip_follows_stepping_foot, cycles=8, dt=0.05, half_period=0.4):
-    """Synthetic gait: step signal oscillates +/-0.4; ankles sit at -/+0.3 lateral.
-    peak side > 0 => left foot planted (lat_l = -0.3). Out-of-step technique means
-    the tip is on the SAME side as the planted/stepping foot at that moment."""
+    """Synthetic gait: step signal oscillates +/-0.4. peak side > 0 => the left
+    foot is forward. Out-of-step technique means the tip is on the SAME side as
+    the stepping foot at that moment."""
     samples = []
     for t, s in triangle(-0.4, 0.4, half_period=half_period, dt=dt, cycles=cycles):
-        planted_lat = -0.3 if s > 0 else 0.3
+        # a person's left foot appears on the image RIGHT, so its lateral is +
+        planted_lat = 0.3 if s > 0 else -0.3
         tip = planted_lat if tip_follows_stepping_foot else -planted_lat
-        samples.append((t, (s, -0.3, 0.3, tip)))
+        samples.append((t, (s, 0.3, -0.3, tip)))
     return samples
 
 

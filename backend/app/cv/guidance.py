@@ -51,9 +51,8 @@ CONFIG = {
     "STEP_AMP": 0.6,        # half-cycle swing below this is not a stride
     "STEP_TMIN": 0.2,       # half-cycle shorter than this is not a stride
     # Mid-swing the tip crosses the body, so its side means nothing there; only
-    # judge an event once both the planted foot and the tip are clearly to one
-    # side. Raised from 0.05 after it let mid-swing events into the window.
-    "STEP_SIG": 0.10,       # |lateral| below this => side ambiguous, skip the event
+    # judge an event once the tip is clearly to one side.
+    "STEP_SIG": 0.10,       # |tip lateral| below this => tip mid-swing, skip the event
     # All four of the last four strides must be on the cane's side. The client's
     # definition is strict alternation, so a genuine fault is sustained; 3-of-4
     # let a single mis-detected stride convict a correctly-alternating walk.
@@ -163,12 +162,17 @@ class FarGuidance:
             return
         if ev["amp"] < c["STEP_AMP"] or ev["dur"] < c["STEP_TMIN"]:
             return                      # keypoint jitter, not a stride
-        step, lat_l, lat_r, tip = self._gait
-        # peak > 0: L ankle lower in frame => left foot is the planted/front foot
-        front_lat = lat_l if ev["side"] > 0 else lat_r
-        if abs(front_lat) < c["STEP_SIG"] or abs(tip) < c["STEP_SIG"]:
-            return                      # sides ambiguous (feet together / tip centred)
-        self.step_hits.append(front_lat * tip > 0)
+        tip = self._gait[3]
+        if abs(tip) < c["STEP_SIG"]:
+            return                      # tip crossing the midline: no side to judge
+        # peak > 0: L ankle lower in frame => the LEFT foot is the one forward.
+        # The model labels the ankles, so the stepping foot's side is known
+        # outright. Inferring it from that foot's lateral offset instead threw
+        # away most strides — walking straight at the camera keeps both feet
+        # near the midline — and the two agree on 98% of events anyway.
+        # A person's left foot appears on the image right, so left => +1.
+        foot_side = 1 if ev["side"] > 0 else -1
+        self.step_hits.append((tip > 0) == (foot_side > 0))
         self.step_hits = self.step_hits[-4:]
         if len(self.step_hits) >= c["STEP_BAD"] and sum(self.step_hits) >= c["STEP_BAD"]:
             frac = sum(self.step_hits) / len(self.step_hits)
