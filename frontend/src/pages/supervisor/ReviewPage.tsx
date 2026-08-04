@@ -26,6 +26,7 @@ export function ReviewPage() {
   const [events, setEvents] = useState<any[]>([]);
   const [notes, setNotes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     document.title = 'Review Session - CaneCoach';
@@ -36,10 +37,19 @@ export function ReviewPage() {
       getSessionEvents(sessionId).catch(() => ({ events: [] })),
       getSessionAnnotations(sessionId).catch(() => ({ annotations: [] })),
     ]).then(([s, ev, an]) => {
+      if ((s as any)?.status === 'live') {   // still streaming -> the watch page, replays don't exist yet
+        navigate(`/supervisor/live/${sessionId}`, { replace: true, state: location.state });
+        return;
+      }
       setSession(s);
       setEvents(ev.events ?? []);
       setNotes(an.annotations ?? []);
       setLoading(false);
+    }).catch((err: any) => {
+      const msg = err?.message || 'Failed to load session';
+      setError(msg);
+      setLoading(false);
+      speak(msg);
     });
   }, [sessionId]);
 
@@ -56,6 +66,7 @@ export function ReviewPage() {
     return [...evAnns, ...noteAnns];
   }, [events, notes]);
 
+  if (error) return <p role="alert" className="p-6 text-[var(--color-danger)]">{error}</p>;
   if (loading || !session) return <Spinner size="lg" label="Loading session" />;
 
   let videoSrc = '';

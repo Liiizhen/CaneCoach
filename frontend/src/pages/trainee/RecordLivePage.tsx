@@ -26,9 +26,10 @@ export function RecordLivePage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const cancelledRef = useRef(false);
 
   const { isRecording, duration, startRecording, stopRecording, tick, setVideoBlob, reset } = useRecordingStore();
-  const { setResult, setFile } = useUploadStore();
+  const { setResult, setFile, setSessionId } = useUploadStore();
   const { addNotification } = useNotificationStore();
   const { speak } = useSpeech();
 
@@ -45,6 +46,9 @@ export function RecordLivePage() {
     speak('Record page');
     initCamera();
     return () => {
+      cancelledRef.current = true;
+      // stop the recorder BEFORE the tracks, otherwise onstop fires an unwanted upload
+      if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
       stopCamera();      // via ref — `stream` state here is a stale closure
       if (timerRef.current) clearInterval(timerRef.current);
     };
@@ -111,11 +115,13 @@ export function RecordLivePage() {
 
   const handleStartRecording = useCallback(() => {
     if (!stream) return;
+    cancelledRef.current = false;
     chunksRef.current = [];
     const recorder = new MediaRecorder(stream);
     mediaRecorderRef.current = recorder;
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
     recorder.onstop = async () => {
+      if (cancelledRef.current) return;   // Cancel/unmount stopped the recorder — no upload
       const blob = new Blob(chunksRef.current, { type: 'video/webm' });
       const file = new File([blob], 'recording.webm', { type: 'video/webm' });
       stopCamera();      // preview is over; don't hold the camera through upload
@@ -123,27 +129,39 @@ export function RecordLivePage() {
       setPhase('uploading');
       setUploadProgress(0);
       let analysisTimer: ReturnType<typeof setInterval> | null = null;
-      const est = Math.max(8, (await videoDuration(file)) * (taskType === 'hand' ? 4 : 1.5) + 5);
-      const result = await uploadVideo(file, (pct) => {
-        setUploadProgress(Math.round(pct * 0.3));
-        if (pct >= 100 && !analysisTimer) {
-          setPhase('analyzing');
-          const startTime = Date.now();
-          analysisTimer = setInterval(() => {
-            const t = (Date.now() - startTime) / 1000;
-            setUploadProgress(Math.round(30 + 65 * (1 - Math.exp(-t / (est * 0.6)))));
-          }, 300);
-        }
-      }, taskType);
-      if (analysisTimer) clearInterval(analysisTimer);
-      setUploadProgress(100);
-      const videoUrl = result.video_url ?? URL.createObjectURL(blob);
-      setResult(result.events, videoUrl, result.task_type);
-      setFile(file);
-      setPhase('idle');
-      speak('Recording stopped');
-      addNotification({ type: 'success', message: 'Upload completed' });
-      navigate('/trainee/analysis');
+      try {
+        const est = Math.max(8, (await videoDuration(file)) * (taskType === 'hand' ? 4 : 1.5) + 5);
+        const result = await uploadVideo(file, (pct) => {
+          setUploadProgress(Math.round(pct * 0.3));
+          if (pct >= 100 && !analysisTimer) {
+            setPhase('analyzing');
+            const startTime = Date.now();
+            analysisTimer = setInterval(() => {
+              const t = (Date.now() - startTime) / 1000;
+              setUploadProgress(Math.round(30 + 65 * (1 - Math.exp(-t / (est * 0.6)))));
+            }, 300);
+          }
+        }, taskType);
+        setUploadProgress(100);
+        const videoUrl = result.video_url ?? URL.createObjectURL(blob);
+        setResult(result.events, videoUrl, result.task_type);
+        setSessionId(result.session_id ?? null);
+        setFile(file);
+        setPhase('idle');
+        speak('Recording stopped');
+        addNotification({ type: 'success', message: 'Upload completed' });
+        navigate('/trainee/analysis');
+      } catch (err: any) {
+        const msg = err?.message || 'Upload failed. Please try again.';
+        setPhase('idle');
+        setUploadProgress(0);
+        reset();
+        initCamera();      // camera was released before the upload; bring the preview back
+        speak(msg);
+        addNotification({ type: 'error', message: msg });
+      } finally {
+        if (analysisTimer) clearInterval(analysisTimer);
+      }
     };
     recorder.start();
     startRecording();
@@ -248,7 +266,7 @@ export function RecordLivePage() {
                 <div className="w-6 h-6 rounded bg-[var(--color-danger)]" />
               </button>
             )}
-            <Button variant="ghost" onClick={() => { stopCamera(); reset(); navigate('/trainee/record'); }} data-announce="Cancel button, Go back to recording options">Cancel</Button>
+            <Button variant="ghost" onClick={() => { cancelledRef.current = true; if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop(); stopCamera(); reset(); navigate('/trainee/record'); }} data-announce="Cancel button, Go back to recording options">Cancel</Button>
           </div>
         </Card>
       )}

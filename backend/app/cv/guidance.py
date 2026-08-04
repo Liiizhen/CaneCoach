@@ -39,6 +39,12 @@ CONFIG = {
     "ROLL_JUMP": 90.0,     # per-frame roll jump above this => palm-normal sign flip, drop it
     "GAP_RESET": 0.3,      # detection gap (s) above this => reset rhythm (don't span dropouts)
     "RHYTHM_CV": 0.35,     # period coeff-of-variation above this => "keep a steady rhythm"
+    # ---- FAR: out-of-step (cane-gait coordination, needs the 14-kpt student).
+    # Client definition: the cane tip should be on the side of the REAR foot,
+    # i.e. opposite the stepping foot. step signal = ankle-y difference / torso.
+    "STEP_DB": 0.12,        # reversal deadband on the step signal (torso units)
+    "STEP_SIG": 0.05,       # |lateral| below this => side ambiguous, skip the event
+    "STEP_BAD": 3,          # mismatched step events (of the last 4) => cue
     # ---- debounce ----
     "COOLDOWN": 2.0,
 }
@@ -121,9 +127,38 @@ class FarGuidance:
         self.sweep = Reversal(cfg["ANG_DB"])
         self.db = _Debounce(cfg["COOLDOWN"])
         self.peaks = []        # recent signed turning-point angles -> centre/drift
+        self.step = Reversal(cfg["STEP_DB"])
+        self._gait = None      # latest (step, lat_l, lat_r, tip) sample
+        self.step_hits = []    # recent step events: True = tip on stepping-foot side
 
-    def update(self, t, body_angle=None, grip_off=None, conf=1.0):
+    def _update_gait(self, t, gait, conf, out):
+        """Out-of-step: at each step event compare the stepping foot's lateral
+        side with the cane tip's side — same side sustained => cue."""
+        c = self.c
+        if gait is None:
+            return
+        self._gait = gait
+        ev = self.step.update(t, gait[0])
+        if not ev:
+            return
+        step, lat_l, lat_r, tip = self._gait
+        # peak > 0: L ankle lower in frame => left foot is the planted/front foot
+        front_lat = lat_l if ev["side"] > 0 else lat_r
+        if abs(front_lat) < c["STEP_SIG"] or abs(tip) < c["STEP_SIG"]:
+            return                      # sides ambiguous (feet together / tip centred)
+        self.step_hits.append(front_lat * tip > 0)
+        self.step_hits = self.step_hits[-4:]
+        if len(self.step_hits) >= c["STEP_BAD"] and sum(self.step_hits) >= c["STEP_BAD"]:
+            frac = sum(self.step_hits) / len(self.step_hits)
+            e = self.db.fire(t, "step", "keep the cane opposite your stepping foot",
+                             frac, conf)
+            if e:
+                out.append(e)
+                self.step_hits = []
+
+    def update(self, t, body_angle=None, grip_off=None, conf=1.0, gait=None):
         c = self.c; out = []
+        self._update_gait(t, gait, conf, out)
         # hand-midline posture check (independent of sweep cycling)
         if grip_off is not None and not np.isnan(grip_off):
             g = self.goff(grip_off)

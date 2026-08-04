@@ -17,3 +17,7 @@ numpy==1.26.4; platform_machine == "aarch64"
 opencv-python-headless; platform_machine != "aarch64"
 opencv-python-headless==4.10.0.84; platform_machine == "aarch64"
 opencv-contrib-python==4.10.0.84; platform_machine == "aarch64"
+tqdm                        # rtmlib runtime dep, installed here because rtmlib goes in --no-deps
+# rtmlib is NOT listed as a requirement on purpose: it declares opencv-python,
+# which fights the headless/pinned opencv above. Install it the way the
+# Dockerfile does:  pip install --no-deps rtmlib==0.0.15

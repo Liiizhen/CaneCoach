@@ -88,7 +88,6 @@ export function Navbar({ items, role }: NavbarProps) {
             <button
               onClick={() => setMenuOpen(!menuOpen)}
               className="flex items-center gap-2 px-3 py-2 text-sm text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] rounded-md hover:bg-[var(--color-bg-tertiary)] transition-colors"
-              aria-haspopup="true"
               aria-expanded={menuOpen}
               data-announce={`User menu, ${user?.full_name}`}
             >
@@ -100,11 +99,10 @@ export function Navbar({ items, role }: NavbarProps) {
               <ChevronDown size={14} />
             </button>
             {menuOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-lg py-1 z-50" role="menu">
+              <div className="absolute right-0 mt-2 w-48 bg-[var(--color-bg-secondary)] border border-[var(--color-border)] rounded-lg shadow-lg py-1 z-50">
                 <Link
                   to={role === 'trainee' ? '/trainee/dashboard' : '/supervisor/dashboard'}
                   className="flex items-center gap-2 px-4 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
-                  role="menuitem"
                   onClick={() => setMenuOpen(false)}
                 >
                   <User size={16} /> Profile
@@ -113,7 +111,6 @@ export function Navbar({ items, role }: NavbarProps) {
                 <button
                   onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}
                   className="flex items-center gap-2 w-full px-4 py-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-tertiary)]"
-                  role="menuitem"
                 >
                   <Settings size={16} /> Settings
                 </button>
@@ -121,7 +118,6 @@ export function Navbar({ items, role }: NavbarProps) {
                 <button
                   onClick={handleLogout}
                   className="flex items-center gap-2 w-full px-4 py-2 text-sm text-[var(--color-danger)] hover:bg-[var(--color-bg-tertiary)]"
-                  role="menuitem"
                 >
                   <LogOut size={16} /> Log Out
                 </button>

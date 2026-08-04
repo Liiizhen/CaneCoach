@@ -4,8 +4,15 @@ A remote cane-guidance and supervision platform for vision-impaired mobility
 training. COMP9900 26T2, Project 31 — Team F15C-DONUT.
 
 A trainee practises long-cane technique in front of a standard webcam; the
-platform runs real-time computer vision (hand rolling, sweep width, sweep speed)
-and speaks immediate corrective feedback. A supervisor can live-monitor.
+platform runs real-time computer vision (hand rolling, sweep width, sweep
+speed, out-of-step gait coordination) and speaks immediate corrective
+feedback. A supervisor can watch live sessions remotely, replay recordings
+with every cue on the timeline, and curate the AI's feedback.
+
+**Documentation:** [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) (plain-language,
+for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.md)
+(architecture, operations, design decisions) · [`docs/API.md`](docs/API.md)
+(API contract)
 
 ## Stack
 
@@ -14,7 +21,7 @@ and speaks immediate corrective feedback. A supervisor can live-monitor.
 | Frontend | React 18 + Vite, react-router (role-split: trainee / supervisor) |
 | Backend  | FastAPI, layered (controllers / services / repositories)    |
 | Database | PostgreSQL                                                  |
-| CV       | MediaPipe + YOLO-nano + OpenCV (Sprint 2)                   |
+| CV       | Distilled 14-kpt YOLO11n-pose (ONNX Runtime, CPU) + MediaPipe Hands + rule-based guidance |
 | Infra    | Docker Compose, GitHub Actions CI                           |
 
 Architecture follows the proposal: backend layers (Fig 7), frontend portals
@@ -40,15 +47,53 @@ cv/            real-time CV pipeline (Nelson — Sprint 2 spike)
 db/init.sql    schema + seed
 ```
 
-## This is a scaffold
-
-Sprint 1 foundation only. Endpoints/pages are thin slices or `TODO`-marked
-stubs, tagged with the owning teammate and Jira key. See `CONTRIBUTING.md` for
-the git workflow.
+See `CONTRIBUTING.md` for the git workflow.
 
 ## Tests
 
-RBAC integration tests run against the compose stack:
+Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
+
+**1. Backend unit tests** (83 tests, no database, milliseconds to run):
+
+```
+cd backend && pip install pytest httpx2
+pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
+```
+
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 36 tests):
+
+The CV feedback rules are pure functions, so they are driven with synthetic
+signals of known amplitude/period and asserted deterministically: every cue
+band (width/speed/drift/hand/roll/out-of-step) has a firing case AND a
+silence case, plus sad paths — NaN inputs, detection gaps, feet out of frame,
+ambiguous gait sides, tracker glitches (>150° windows), palm-flip jumps.
+Geometry helpers are checked against hand-built keypoint arrays with
+closed-form expected values (angles, normalized offsets, confidence gating).
+
+*Services* (`test_services.py` — 29 tests): repositories are stubbed with
+`monkeypatch`, so password verification (bcrypt, legacy SHA-256 accounts, and
+the wrong-password path that used to raise a 500), the token lifecycle
+(issue/decode/tamper/revoke/expire), email normalisation and the session
+privacy rule (trainee vs linked supervisor vs admin, plus what gets audited)
+are all tested without a database.
+
+*Controllers* (`test_controllers.py` — 18 tests): real HTTP through FastAPI's
+`TestClient` with services stubbed and auth dependencies overridden — status
+codes and error mapping (400/401/403/404/409/422/429), the admin-never-
+self-service and supervisor-invite gates, and the login throttle.
+
+**2. Frontend unit & component tests** (vitest + testing-library — 13 tests):
+
+```
+cd frontend && npm test
+```
+
+Covers the session display helpers (mappings + unknown/garbage fallbacks),
+Button behaviour (click, disabled, loading), and a regression test pinning
+the live-session routing rule: supervisor lists must send live sessions to
+the watch page, never the replay page.
+
+**3. RBAC E2E integration tests** (11 tests against the real compose stack):
 
 ```
 docker compose up -d
@@ -56,21 +101,26 @@ pip install pytest requests
 pytest backend/tests/test_rbac.py
 ```
 
-They cover registration gates (admin never self-service, supervisor invite
-code), session isolation between trainees, unlinked-supervisor access, and
-annotation write permissions.
+Real HTTP against the running stack — registration gates (admin never
+self-service, supervisor invite code), session isolation between trainees,
+unlinked-supervisor access, and annotation write permissions. External
+dependencies are real here by design (this is the deployment smoke test);
+the unit layers above isolate logic without I/O instead of mocking.
 
 ## Known limitations
 
-- **Synchronous upload analysis.** `/api/upload/video` runs the CV pipeline in
-  the request (~2x real-time on CPU). Long clips can hit the frontend's 300 s
-  timeout; production would move this to a background worker with polling.
+- **Synchronous upload analysis.** `/api/upload/video` normalises the clip
+  (≤480p/30 fps H.264, ~15x smaller than phone originals) then runs the CV
+  pipeline in the request (~1.3x real-time on CPU after normalisation). Very
+  long clips can still hit the frontend's 300 s timeout; production would move
+  this to a background worker with polling.
 - **"Reviewed" means viewed.** The supervisor-review badge flips on the first
   successful supervisor access (audit-derived), not on an explicit sign-off.
 - **Tokens in query strings** for `<video>`, thumbnails and the live WebSocket
   (browsers cannot attach headers there); tokens may appear in server logs.
 - **In-memory logout blocklist.** Revoked JWTs are forgotten on backend
   restart; fine for a single-instance demo, not for production.
-- **Client-dependent CV scope.** Tap-frequency-vs-step and out-of-step
-  detection wait on client footage with feet in frame (walking-on-the-spot
-  protocol); the tempo rule is currently an absolute threshold.
+- **Out-of-step detection needs feet in frame.** The gait rule gates on ankle
+  confidence and disables itself when feet leave the picture; sensitivity
+  thresholds are provisional. The tempo rule is currently an absolute
+  threshold rather than step-matched.

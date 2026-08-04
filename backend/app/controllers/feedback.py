@@ -7,14 +7,19 @@ Also hosts the live-practice WebSocket (E3/E4): the browser streams webcam JPEG
 frames; per the session's task_type we run the sweep student (ONNX) or MediaPipe
 hand pipeline per frame and push back keypoints + spoken-cue events.
 """
+import asyncio
+import base64
+import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 
 import cv2
 import numpy as np
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -27,6 +32,8 @@ router = APIRouter(prefix="/api", tags=["feedback"])
 
 TASK_TYPES = {"hand", "sweep"}
 VIDEOS_DIR = os.environ.get("VIDEOS_DIR", "/app/videos")
+VIDEO_SUFFIXES = {".mp4", ".webm", ".mov"}
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024        # matches nginx client_max_body_size
 
 
 def _archive_thumbnail(video_path: str, session_id: int):
@@ -75,6 +82,32 @@ def _archive_thumbnail(video_path: str, session_id: int):
         return None                                  # a session without a thumb is fine
 
 
+def _normalise_upload(path):
+    """Transcode an upload to <=480p/<=30fps H.264 before analysis and storage.
+
+    Phone uploads arrive as 1080p-4K/60fps HEVC: 10x the pixels the 320px
+    model input needs, twice the frames the rules need, and HEVC does not play
+    in every browser. One ffmpeg pass fixes all three (client request, 3 Aug
+    meeting: shrink uploads / speed up analysis). Returns the new path, or
+    None to keep the original (ffmpeg missing or codec it cannot read).
+    """
+    out = path + "_norm.mp4"
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", path,
+           "-vf", "scale=-2:'min(480,ih)'", "-r", "30",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+           "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", out]
+    try:
+        subprocess.run(cmd, check=True, timeout=600,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if os.path.getsize(out) > 0:
+            return out
+    except Exception:
+        pass
+    if os.path.exists(out):
+        os.unlink(out)
+    return None
+
+
 @router.post("/upload/video")
 async def upload_and_analyse(
     request: Request,
@@ -90,36 +123,69 @@ async def upload_and_analyse(
     if task_type not in TASK_TYPES:
         raise HTTPException(status_code=400, detail="task_type must be 'hand' or 'sweep'")
 
+    session = None
     if session_id is not None:
         session = session_service.get_session(session_id)
         if session is None or session["owner_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="not your session")
 
-    suffix = os.path.splitext(video.filename or "clip.mp4")[1] or ".mp4"
+    # The stored extension never comes from the client: an uploaded ".html"
+    # would otherwise be served back inline from /api/videos/{id}.
+    suffix = os.path.splitext(video.filename or "")[1].lower()
+    if suffix not in VIDEO_SUFFIXES:
+        suffix = ".mp4"
+
+    def _analyse_and_store(suffix):
+        """ffmpeg + whole-video inference + DB + file move: seconds to minutes of
+        blocking work, so it runs in a worker thread (live sockets share the loop)."""
+        norm = _normalise_upload(tmp.name)
+        if norm:
+            os.unlink(tmp.name)
+            store_path, suffix = norm, ".mp4"
+        else:
+            store_path = tmp.name
+        events = pipeline.analyse_video(store_path, task_type) if analyse else []
+
+        # standalone upload becomes its own (ended) session record
+        own_session = session is None
+        sess = session or session_service.create_session(user["id"], task_type, source="upload")
+        try:
+            session_repository.mark_ended(sess["id"])
+            if analyse:
+                feedback_repository.delete_by_session(sess["id"])   # replace, not stack
+                feedback_repository.bulk_insert(sess["id"], events)
+
+            os.makedirs(VIDEOS_DIR, exist_ok=True)
+            for name in os.listdir(VIDEOS_DIR):
+                if os.path.splitext(name)[0] in (str(sess["id"]), f"{sess['id']}_thumb"):
+                    os.unlink(os.path.join(VIDEOS_DIR, name))   # re-upload leaves no stale twin/thumb
+            final_path = os.path.join(VIDEOS_DIR, f"{sess['id']}{suffix}")
+            shutil.move(store_path, final_path)   # tmp fs -> volume: move, not rename
+            session_repository.set_duration(sess["id"], _archive_thumbnail(final_path, sess["id"]))
+        except Exception:
+            if own_session:      # a half-stored upload must not leave an empty session in history
+                feedback_repository.delete_by_session(sess["id"])
+                session_repository.delete(sess["id"])
+            raise
+        return events, sess
+
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
     try:
-        tmp.write(await video.read())
+        size = 0
+        while True:                       # streamed, never the whole clip in RAM
+            chunk = await video.read(1024 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="video too large")
+            tmp.write(chunk)
         tmp.close()
-        events = pipeline.analyse_video(tmp.name, task_type) if analyse else []
-
-        if session_id is None:
-            # standalone upload becomes its own (ended) session record
-            session = session_service.create_session(user["id"], task_type, source="upload")
-        session_repository.mark_ended(session["id"])
-        if analyse:
-            feedback_repository.delete_by_session(session["id"])   # replace, not stack
-            feedback_repository.bulk_insert(session["id"], events)
-
-        os.makedirs(VIDEOS_DIR, exist_ok=True)
-        for name in os.listdir(VIDEOS_DIR):
-            if os.path.splitext(name)[0] in (str(session["id"]), f"{session['id']}_thumb"):
-                os.unlink(os.path.join(VIDEOS_DIR, name))   # re-upload leaves no stale twin/thumb
-        final_path = os.path.join(VIDEOS_DIR, f"{session['id']}{suffix}")
-        shutil.move(tmp.name, final_path)   # tmp fs -> volume: move, not rename
-        session_repository.set_duration(session["id"], _archive_thumbnail(final_path, session["id"]))
+        events, session = await run_in_threadpool(_analyse_and_store, suffix)
     except Exception:
-        if os.path.exists(tmp.name):
-            os.unlink(tmp.name)
+        for p in (tmp.name, tmp.name + "_norm.mp4"):
+            if os.path.exists(p):
+                os.unlink(p)
         raise
 
     # <video> tags cannot send an Authorization header, so the playback URL
@@ -145,7 +211,9 @@ def get_session_video(session_id: int, token: str = ""):
     access_control_service.require_session_access(user, session, "video_read")
     for name in os.listdir(VIDEOS_DIR) if os.path.isdir(VIDEOS_DIR) else []:
         if os.path.splitext(name)[0] == str(session_id):
-            return FileResponse(os.path.join(VIDEOS_DIR, name))
+            # forced: never let a guessed media type serve a stored file inline
+            media = "video/webm" if name.endswith(".webm") else "video/mp4"
+            return FileResponse(os.path.join(VIDEOS_DIR, name), media_type=media)
     raise HTTPException(status_code=404, detail="no video stored for this session")
 
 
@@ -297,6 +365,80 @@ def delete_annotation(
     annotation_repository.delete(annotation_id)
 
 
+# Supervisor live-monitor (US2.5): read-only mirrors of active trainee streams.
+# In-memory is fine — watchers only make sense while the trainee socket lives
+# in this same process.
+_watchers: dict[int, set] = {}
+
+
+_watcher_busy: set = set()
+
+
+async def _send_to_watcher(session_id: int, w, packet: str):
+    try:
+        await w.send_text(packet)
+    except Exception:
+        ws_set = _watchers.get(session_id)
+        if ws_set is not None:
+            ws_set.discard(w)
+    finally:
+        _watcher_busy.discard(w)
+
+
+def _forward_to_watchers(session_id: int, jpeg: bytes, out: dict):
+    """Fire-and-forget: a slow supervisor must never stall the trainee's cues,
+    so a watcher whose previous send is still in flight just misses this frame."""
+    ws_set = _watchers.get(session_id)
+    if not ws_set:
+        return
+    packet = json.dumps({**out, "frame": base64.b64encode(jpeg).decode()})
+    for w in list(ws_set):
+        if w in _watcher_busy:
+            continue
+        _watcher_busy.add(w)
+        asyncio.create_task(_send_to_watcher(session_id, w, packet))
+
+
+async def _notify_watchers_end(session_id: int):
+    for w in list(_watchers.get(session_id, ())):
+        try:
+            await w.send_json({"end": True})
+        except Exception:
+            pass
+
+
+@router.websocket("/sessions/{session_id}/stream/watch")
+async def live_stream_watch(ws: WebSocket, session_id: int, token: str = ""):
+    """Supervisor live-monitor (US2.5): joins a trainee's live session read-only
+    and receives the same frames, keypoints and cues the trainee sees. Access
+    is the standard session rule (linked supervisors / owner / admin)."""
+    payload = auth_service.decode_token(token)
+    user = user_repository.get_by_id(int(payload["sub"])) if payload else None
+    session = session_service.get_session(session_id)
+    if user is None or session is None:
+        await ws.close(code=4401)
+        return
+    try:
+        access_control_service.require_session_access(user, session, "watch_ws")
+    except HTTPException:
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    _watchers.setdefault(session_id, set()).add(ws)
+    try:
+        while True:
+            await ws.receive_text()        # keepalives ignored; raises on disconnect
+    except WebSocketDisconnect:
+        pass
+    finally:
+        ws_set = _watchers.get(session_id)
+        if ws_set is not None:
+            ws_set.discard(ws)
+            if not ws_set:
+                _watchers.pop(session_id, None)
+        _watcher_busy.discard(ws)
+
+
 @router.websocket("/sessions/{session_id}/stream/ws")
 async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     """Live practice: binary JPEG frames in -> per-frame keypoints + cues out.
@@ -311,9 +453,9 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     if user is None or session is None:
         await ws.close(code=4401)
         return
-    try:
-        access_control_service.require_session_access(user, session, "stream_ws")
-    except HTTPException:
+    # Write path: frames streamed here become the owner's session events, so a
+    # linked supervisor may watch (/stream/watch) but never stream into it.
+    if session["owner_id"] != user["id"]:
         await ws.close(code=4403)
         return
 
@@ -331,20 +473,23 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
             if frame is None:
                 continue
             t = time.monotonic() - t0
-            if task == "sweep":
-                out = pipeline.sweep_live_frame(frame, t, guide)
+            if task == "sweep":            # inference blocks: off the event loop
+                out = await run_in_threadpool(pipeline.sweep_live_frame, frame, t, guide)
             else:
-                out = pipeline.hand_live_frame(frame, t, hand, guide, hand_target)
+                out = await run_in_threadpool(pipeline.hand_live_frame, frame, t, hand, guide, hand_target)
             for e in out.get("events") or []:
                 fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
                               "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})
             await ws.send_json(out)
+            _forward_to_watchers(session_id, data, out)
     except WebSocketDisconnect:
         pass
     finally:
+        await _notify_watchers_end(session_id)
         if hand is not None:
             hand.close()
         try:
             feedback_repository.bulk_insert(session_id, fired)
-        except Exception:
-            pass               # persistence must never crash the socket teardown
+            session_service.stop_stream(session_id)   # a dropped socket still ends the session
+        except Exception as exc:       # must never crash the socket teardown, but never silent
+            print(f"[live] teardown persist failed for session {session_id}: {exc}")

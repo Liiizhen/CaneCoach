@@ -7,16 +7,9 @@ interface StatCardProps {
   className?: string;
 }
 
-function getValueColor(value: string | number): string {
-  const num = typeof value === 'string' ? parseFloat(value.replace(/[^0-9.]/g, '')) : value;
-  if (isNaN(num)) return 'var(--color-text-primary)';
-  if (num >= 80) return 'var(--color-success)';
-  if (num >= 60) return 'var(--color-warning)';
-  return 'var(--color-danger)';
-}
-
 export function StatCard({ icon, label, value, className = '' }: StatCardProps) {
-  const color = getValueColor(value);
+  // values here are plain counts, not 0-100 scores — no score colouring
+  const color = 'var(--color-text-primary)';
 
   return (
     <div
