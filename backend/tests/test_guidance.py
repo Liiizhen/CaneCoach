@@ -336,12 +336,20 @@ class TestStrideSynchronisedSpeed:
         ev = self._walk(sweep_half=0.5, stride_half=0.5)
         assert "speed" not in kinds(ev)
 
-    def test_sweeping_at_half_the_walk_tempo_cues_faster(self):
-        ev = self._walk(sweep_half=1.0, stride_half=0.5)
+    def test_sweeping_far_slower_than_the_walk_cues_faster(self):
+        # one sweep per three steps: unmistakably out of sync
+        ev = self._walk(sweep_half=1.5, stride_half=0.5)
         assert "a bit faster" in cues(ev)
 
-    def test_sweeping_at_twice_the_walk_tempo_cues_slow_down(self):
-        ev = self._walk(sweep_half=0.3, stride_half=0.7)
+    def test_double_tempo_is_tolerated_without_a_speed_exemplar(self):
+        # ratio 2 appears on the client's WIDTH-fault clip as a side-effect of
+        # the wide arc; without a labelled speed fault the band must not fire
+        # there — the width cue owns that clip.
+        ev = self._walk(sweep_half=1.0, stride_half=0.5)
+        assert "speed" not in kinds(ev)
+
+    def test_sweeping_at_triple_the_walk_tempo_cues_slow_down(self):
+        ev = self._walk(sweep_half=0.25, stride_half=0.75)
         assert "slow down" in cues(ev)
 
     def test_standing_still_keeps_the_absolute_bands(self):

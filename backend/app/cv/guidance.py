@@ -28,10 +28,13 @@ CONFIG = {
     # A sweep half-cycle outside [SYNC_LO, SYNC_HI] x the recent median stride
     # cues; the absolute bands below remain only as the standing-still fallback
     # (stationary practice has no stride to compare against).
-    "SYNC_LO": 0.66,       # sweep tempo under 2/3 of the walk => "slow down"
-    "SYNC_HI": 1.50,       # sweep tempo over 1.5 strides => "a bit faster"
-    # (good clips sit at 1.02-1.07 globally but wander to ~1.45 locally; the
-    #  band is the reciprocal pair [2/3, 3/2] around the one-tap-per-step ideal)
+    # The client never supplied a labelled SPEED fault, so this band cannot be
+    # calibrated tight: it is set conservatively OUTSIDE everything his footage
+    # produces (good clips 1.02-1.07; his width/gait fault clips reach 2.1 as a
+    # side-effect of their own faults, which the width/step cues already own).
+    # Tighten once an O&M-graded speed-fault exemplar exists.
+    "SYNC_LO": 0.40,       # sweep tempo under 2/5 of the walk => "slow down"
+    "SYNC_HI": 2.50,       # sweep tempo over 2.5 strides => "a bit faster"
     "SYNC_WIN": 5.0,       # strides older than this no longer represent the walk
     "T_FAST": 0.6,         # standing fallback: half-sweep faster => "slow down"
     "T_SLOW": 1.6,         # standing fallback: half-sweep slower => "a bit faster"
