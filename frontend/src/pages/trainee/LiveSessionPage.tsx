@@ -337,6 +337,16 @@ export function LiveSessionPage() {
   const handleStartStream = async () => {
     setLoading(true);
     try {
+      // camera FIRST: if permission is denied nothing else may happen —
+      // creating the session before the camera left an orphan "live" session
+      // in the supervisor's counts whenever permission was refused
+      if (!streamRef.current) {
+        const s = await initCamera();
+        if (!s) {
+          throw new Error('Camera not available');
+        }
+      }
+
       let sid = sessionIdRef.current;
       if (!sid) {
         // Practice mode: the session comes into existence the moment practice starts
@@ -344,14 +354,6 @@ export function LiveSessionPage() {
         sid = String(created.id);
         sessionIdRef.current = sid;
         setSession(created);
-      }
-
-      // camera opens ONLY here (and closes on stop/disconnect/unmount)
-      if (!streamRef.current) {
-        const s = await initCamera();
-        if (!s) {
-          throw new Error('Camera not available');
-        }
       }
 
       await connectLiveStream(sid);

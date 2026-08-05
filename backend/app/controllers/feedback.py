@@ -144,6 +144,14 @@ async def upload_and_analyse(
             store_path, suffix = norm, ".mp4"
         else:
             store_path = tmp.name
+        probe = cv2.VideoCapture(store_path)
+        readable = probe.isOpened() and probe.read()[0]
+        probe.release()
+        if not readable:
+            # not a video (or a codec nothing here can decode): without this the
+            # request "succeeded" with an empty analysis and a junk session
+            raise HTTPException(status_code=400,
+                                detail="that file could not be read as a video")
         events = pipeline.analyse_video(store_path, task_type) if analyse else []
 
         # standalone upload becomes its own (ended) session record
