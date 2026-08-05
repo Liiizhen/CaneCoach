@@ -33,7 +33,10 @@ SIZE, CONF, VIS = int(os.environ.get("STUDENT_SIZE", "640")), 0.25, 0.3
 HSIZE = 448                                        # hand21 input size
 # far-view wrist-rolling: knuckle-angle std inside a window (calibrated:
 # good clips <=23deg, rolling clip 128deg)
-ROLL_WIN, ROLL_STD = 3.0, 60.0
+# ROLL_STD raised 60->100 after a second filming setup: baseline knuckle-line
+# jitter there sits at 55-93 deg (different hand scale/lighting) while genuine
+# rolling reads 104-142 on both setups. 100 separates the populations.
+ROLL_WIN, ROLL_STD = 3.0, 100.0
 ROLL_STD_NOISE = 150.0      # a wrist cannot oscillate this fast: window is a tracker glitch
 ROLL_MIN_WIN = 2            # rolling must stay hot for consecutive windows (spikes are noise)
 
@@ -215,18 +218,21 @@ def _step_signals(kp):
     if not (ok(2) and ok(3) and ok(7) and ok(12, ANK_VIS) and ok(13, ANK_VIS)):
         return None
     hip_mid = (kp[2, :2] + kp[3, :2]) / 2
-    if ok(0) and ok(1):
-        torso = float(np.linalg.norm(hip_mid - (kp[0, :2] + kp[1, :2]) / 2))
-    else:
-        torso = float(np.linalg.norm(kp[3, :2] - kp[2, :2])) * 1.6
-    if torso < 1e-3:
+    # The step signal is normalised by HIP WIDTH, not torso length: torso used
+    # to switch between a real shoulder-hip measure and a hip-width fallback
+    # depending on whether shoulders were detected, so the same stride scored
+    # differently between filming setups (second setup: every stride fell
+    # under the amplitude gate and gait coaching went silent). Hip width is
+    # always available on the same frames the ankles are.
+    hipw = float(np.linalg.norm(kp[3, :2] - kp[2, :2]))
+    if hipw < 1e-3:
         return None
     if ok(10) and ok(11):
         norm = float(np.linalg.norm(kp[11, :2] - kp[10, :2]))
     else:
         norm = float(np.linalg.norm(kp[3, :2] - kp[2, :2])) * 1.3
     norm = max(norm, 1e-3)
-    step = float((kp[12, 1] - kp[13, 1]) / torso)
+    step = float((kp[12, 1] - kp[13, 1]) / hipw)
     lat_l = float((kp[12, 0] - hip_mid[0]) / norm)
     lat_r = float((kp[13, 0] - hip_mid[0]) / norm)
     tip = float((kp[7, 0] - hip_mid[0]) / norm)
@@ -329,7 +335,8 @@ def _sweep_events(video_path):
     if roll_windows:
         def in_roll(ms):
             return any(a <= ms / 1000 <= b for a, b in roll_windows)
-        events = [e for e in events if not (e.kind in ("width", "hand", "drift") and in_roll(e.t_ms))]
+        events = [e for e in events
+                  if not (e.kind in ("width", "hand", "drift", "step") and in_roll(e.t_ms))]
         for a, b in roll_windows:
             events.append(FeedbackEvent("roll", "do not roll your wrist", round(b - a, 1), 0.9, int(a * 1000)))
     return events
