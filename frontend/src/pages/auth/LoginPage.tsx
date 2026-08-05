@@ -54,6 +54,14 @@ export function LoginPage() {
     setLoading(true);
     try {
       const result = await login(data.email, data.password, data.role);
+      if (result.user.role !== data.role) {
+        // logging in "as a trainee" must not silently open a supervisor
+        // account (or vice versa) — the selector is a statement of intent
+        const msg = `This is a ${result.user.role} account. Switch the role selector to ${result.user.role} to log in.`;
+        speak(msg);
+        addNotification({ type: 'error', message: msg });
+        return;
+      }
       setAuth(result.user, result.token);
       const msg = `Welcome back, ${result.user.full_name || data.email}`;
       // speak(msg);
