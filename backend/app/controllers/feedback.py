@@ -470,7 +470,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     task = session["task_type"]
     await ws.accept()
     guide = FarGuidance() if task == "sweep" else NearGuidance()
-    hand = None            # live hand mode runs the hand21 singleton now
+    hand = pipeline.new_hand_landmarker() if task == "hand" else None
     hand_target = pipeline.HandTarget() if task == "hand" else None
     t0 = time.monotonic()
     fired = []                     # events of this live session -> persisted on disconnect
