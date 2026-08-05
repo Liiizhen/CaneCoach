@@ -201,7 +201,7 @@ export function TraineesPage() {
           type="email"
           value={linkEmail}
           onChange={(e) => setLinkEmail(e.target.value)}
-          placeholder="trainee@example.com"
+          placeholder="name@example.com"
           aria-label="Trainee email"
           onKeyDown={(e) => { if (e.key === 'Enter') submitLink(); }}
         />

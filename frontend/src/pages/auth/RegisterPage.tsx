@@ -132,11 +132,6 @@ export function RegisterPage() {
             </p>
           </form>
         </Card>
-        <div className="flex justify-center mt-4">
-          <Button variant="secondary" onClick={() => { setValue('role', 'trainee'); navigate('/login'); }} data-announce="Demo Trainee button, Navigate to login page with demo account">
-            Demo Trainee
-          </Button>
-        </div>
       </div>
     </div>
   );
