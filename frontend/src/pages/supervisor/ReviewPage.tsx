@@ -66,7 +66,17 @@ export function ReviewPage() {
     return [...evAnns, ...noteAnns];
   }, [events, notes]);
 
-  if (error) return <p role="alert" className="p-6 text-[var(--color-danger)]">{error}</p>;
+  if (error) return (
+    <div role="alert" className="max-w-md mx-auto mt-16 p-6 text-center border border-[var(--color-border)] rounded-[var(--radius-card)] bg-[var(--color-bg-secondary)]">
+      <p className="text-lg font-semibold text-[var(--color-text-primary)] mb-1">Can&apos;t open this session</p>
+      <p className="text-sm text-[var(--color-text-secondary)] mb-4">
+        {/403|not allowed/i.test(error)
+          ? 'This session belongs to a trainee who is not linked to you.'
+          : error}
+      </p>
+      <button onClick={() => navigate(-1)} className="text-sm text-[var(--color-accent)] hover:underline">Go back</button>
+    </div>
+  );
   if (loading || !session) return <Spinner size="lg" label="Loading session" />;
 
   let videoSrc = '';
