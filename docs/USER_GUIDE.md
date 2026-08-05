@@ -53,13 +53,14 @@ enter the invite code provided with your deployment.
 |---|---|---|
 | "Sweep a little wider" | Your cane arc is narrower than your shoulders | Let the cane swing a little further to each side |
 | "Narrower arc" | Your arc is much wider than needed | Bring the sweep in closer to body width |
-| "Slow down" | Each sweep is too quick — the tip skips ground | Take a calmer, fuller sweep |
-| "A bit faster" | The sweep is slower than your walking pace needs | Speed the sweep up slightly |
-| "Keep a steady rhythm" | Sweep timing is uneven | Aim for an even left-right beat |
 | "Move your hand to the midline" | Your cane hand has drifted to one side | Bring your hand back in front of your body centre |
 | "Arc off-centre (left/right)" | The whole arc has drifted to one side | Re-centre the sweep in front of you |
 | "Do not roll your wrist" | The wrist is rotating instead of moving side-to-side | Keep the grip steady; move from the wrist without rolling |
 | "Keep the cane opposite your stepping foot" | Cane tip and stepping foot are on the same side (out of step) | Tap left when the right foot steps, and right when the left foot steps |
+
+CaneCoach does not currently comment on sweep speed or rhythm: tempo
+coaching is being redesigned around your walking pace and will return in a
+later version rather than risk wrong advice.
 
 The out-of-step cue needs your **feet visible** in the camera picture. If you
 stand too close, this check switches itself off rather than guessing.
