@@ -83,12 +83,6 @@ export function LoginPage() {
     }
   };
 
-  const handleDemo = (role: 'trainee' | 'supervisor') => {
-    setValue('email', role === 'trainee' ? 'trainee@example.com' : 'supervisor@example.com');
-    setValue('password', 'password');
-    setValue('role', role);
-  };
-
   return (
     <div className="min-h-screen bg-[var(--color-bg-primary)] flex items-center justify-center p-4">
       <div className="w-full max-w-md" aria-live="polite">
@@ -131,10 +125,6 @@ export function LoginPage() {
             </p>
           </form>
         </Card>
-        <div className="flex gap-3 mt-4">
-          <Button variant="secondary" fullWidth onClick={() => handleDemo('trainee')} data-announce="Demo Trainee button, Auto fill trainee credentials">Demo Trainee</Button>
-          <Button variant="secondary" fullWidth onClick={() => handleDemo('supervisor')} data-announce="Demo Supervisor button, Auto fill supervisor credentials">Demo Supervisor</Button>
-        </div>
         <p className="text-center text-xs text-[var(--color-text-muted)] mt-6">
           Accessibility-first interface · Keyboard navigable · Screen reader compatible
         </p>
