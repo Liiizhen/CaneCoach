@@ -47,6 +47,12 @@ CONFIG = {
     # width. Calibrated on client labels: good ~0.01, hand-off-midline clip ~0.40
     # (asymmetric-arc clip sits at ~0.29 -> margin is thin, one clip per class).
     "HAND_OFF": 0.45,
+    # Hand-midline is a POSTURE, so it is judged on a rolling median: a single
+    # wide reach carries the grip off-centre for ~1 s (second filming setup,
+    # labelled good) while the real fault holds it there — rolling 4 s medians:
+    # true fault clips 0.46, every good/other clip <=0.41.
+    "HAND_MED_WIN": 4.0,
+    "HAND_MED": 0.43,
     # ---- NEAR: roll per-cycle amplitude (deg). Per the O&M client, wrist ROLLING
     # is a FAULT (correct technique = lateral wrist movement): cue "Do not roll
     # wrist" when roll amplitude exceeds R_BAD. (Earlier "roll more" cue was a
@@ -58,14 +64,18 @@ CONFIG = {
     # ---- FAR: out-of-step (cane-gait coordination, needs the 14-kpt student).
     # Client definition: the cane tip should be on the side of the REAR foot,
     # i.e. opposite the stepping foot. step signal = ankle-y difference / torso.
-    "STEP_DB": 0.12,        # reversal deadband on the step signal (torso units)
+    "STEP_DB": 0.20,        # reversal deadband on the step signal (hip-width units)
     # A real stride swings the ankles far and slowly; keypoint jitter produces
-    # small, fast reversals that clear the deadband but are not steps. Measured
-    # on the client's clips: genuine strides 0.9-1.4 torso units over 0.3-1.1 s,
-    # jitter 0.12-0.5 over 0.02-0.2 s. Without these gates the jitter fills the
-    # 4-step window and a correctly-alternating walk reads as out of step.
-    "STEP_AMP": 0.6,        # half-cycle swing below this is not a stride
+    # small, fast reversals that clear the deadband but are not steps. In
+    # hip-width units, strides measure 0.6-2.2 across BOTH filming setups
+    # while standing clips produce no deadband-clearing reversal at all.
+    "STEP_AMP": 0.40,       # half-cycle swing below this is not a stride
     "STEP_TMIN": 0.2,       # half-cycle shorter than this is not a stride
+    # Segmentation sometimes splits one physical step into two events a tenth
+    # of a second apart; the fragment carries a half-formed side reading that
+    # breaks the consecutive-mismatch run. Events closer than this to the
+    # previous accepted stride are the same step.
+    "STEP_MERGE": 0.35,
     # Mid-swing the tip crosses the body, so its side means nothing there; only
     # judge an event once the tip is clearly to one side.
     "STEP_SIG": 0.10,       # |tip lateral| below this => tip mid-swing, skip the event
@@ -159,6 +169,8 @@ class FarGuidance:
         self.c = cfg
         self.ang = EMA(0.5)
         self.goff = EMA(0.3)   # grip-midline offset, smoothed harder (posture, not motion)
+        self.goff_hist = []    # (t, |ema|) for the rolling-median posture test
+        self.width_run = 0     # consecutive half-cycles outside the same width band edge
         self.sweep = Reversal(cfg["ANG_DB"])
         self.db = _Debounce(cfg["COOLDOWN"])
         self.peaks = []        # recent signed turning-point angles -> centre/drift
@@ -180,6 +192,8 @@ class FarGuidance:
             return
         if ev["amp"] < c["STEP_AMP"] or ev["dur"] < c["STEP_TMIN"]:
             return                      # keypoint jitter, not a stride
+        if t - (self.strides[-1][0] if self.strides else -1e9) < c["STEP_MERGE"]:
+            return                      # fragment of the stride just recorded
         self.strides.append((t, ev["dur"]))
         self.strides = [(ts, d) for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
         tip = self._gait[3]
@@ -208,18 +222,32 @@ class FarGuidance:
         # hand-midline posture check (independent of sweep cycling)
         if grip_off is not None and not np.isnan(grip_off):
             g = self.goff(grip_off)
-            if g is not None and abs(g) > c["HAND_OFF"] * (1 + c["BAND_MARGIN"]):
-                out.append(self.db.fire(t, "hand", "move your hand to the midline", g, conf))
+            if g is not None:
+                self.goff_hist.append((t, abs(g)))
+                self.goff_hist = [(ts, v) for (ts, v) in self.goff_hist
+                                  if t - ts <= c["HAND_MED_WIN"]]
+                if len(self.goff_hist) >= 15:
+                    med = float(np.median([v for _, v in self.goff_hist]))
+                    if med > c["HAND_MED"]:
+                        out.append(self.db.fire(t, "hand", "move your hand to the midline", med, conf))
         if body_angle is None or np.isnan(body_angle):
             return [e for e in out if e]
         hc = self.sweep.update(t, self.ang(body_angle))
         if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
             amp = hc["amp"]; dur = hc["dur"]
             lo, hi = 1 - c["BAND_MARGIN"], 1 + c["BAND_MARGIN"]
+            # a lone out-of-band half-cycle is a turn-around or a flourish, not
+            # technique: it takes two consecutive on the same edge to cue
             if amp < c["ANG_LO"] * lo:
-                out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
+                self.width_run = self.width_run + 1 if self.width_run >= 0 else 1
+                if self.width_run >= 2:
+                    out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
             elif amp > c["ANG_HI"] * hi:
-                out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
+                self.width_run = self.width_run - 1 if self.width_run <= 0 else -1
+                if self.width_run <= -2:
+                    out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
+            else:
+                self.width_run = 0
             self.sweep_durs.append((t, dur))
             self.sweep_durs = [(ts, d) for (ts, d) in self.sweep_durs if t - ts <= c["SYNC_WIN"]]
             strides = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]

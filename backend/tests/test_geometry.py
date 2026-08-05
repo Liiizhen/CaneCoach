@@ -68,7 +68,7 @@ class TestGeometry:
 class TestStepSignals:
     def test_known_values(self):
         step, lat_l, lat_r, tip = _step_signals(make_kp())
-        assert step == pytest.approx(0.2, abs=0.01)     # (300-280)/torso 100
+        assert step == pytest.approx(0.5, abs=0.01)     # (300-280)/hip width 40
         assert lat_l == pytest.approx(-0.3, abs=0.01)   # (105-120)/50
         assert lat_r == pytest.approx(0.3, abs=0.01)
         assert tip == pytest.approx(1.2, abs=0.01)      # (180-120)/50
