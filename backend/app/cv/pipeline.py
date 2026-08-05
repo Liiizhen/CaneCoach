@@ -553,31 +553,34 @@ def sweep_live_frame(frame, t: float, guide) -> dict:
             "events": events}
 
 
-def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
-    """One hand frame -> normalized 21 landmarks + roll signals + events.
+HAND_LIVE_VIS = 0.3     # mean hand21 keypoint confidence below this = no hand
 
-    `target` (HandTarget) locks onto the cane-holding hand; without it the
-    first detected hand wins (old behaviour)."""
-    import mediapipe as mp
-    im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    res = hand.detect_for_video(im, int(t * 1000))
-    roll2d = palm3d = np.nan
-    lm = None
+
+def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
+    """One hand frame -> normalized 21 landmarks + roll signal + events.
+
+    Runs hand21 (our WiLoR-distilled 21-keypoint student) on the letterboxed
+    frame — the same model the offline rolling analysis trusts — replacing
+    the MediaPipe landmarker previously used live. `hand`/`target` are kept
+    in the signature for the controller but no longer used: hand21 is a
+    stateless singleton and detects the single dominant hand.
+    """
     H, W = frame.shape[:2]
-    hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
-    sel = target.pick(frame, hands_px) if target is not None else (0 if hands_px else None)
-    if sel is not None:
-        h = res.hand_landmarks[sel]
-        pts = hands_px[sel]
-        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
-            lm = [[round(p.x, 4), round(p.y, 4)] for p in h]
-            v = pts[17] - pts[5]
-            roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-            if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
-                wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
-                n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
-                palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
-    events = guide.update(t, roll2d=roll2d, palm3d=palm3d)
+    scale = min(HSIZE / W, HSIZE / H)
+    nw, nh = round(W * scale), round(H * scale)
+    canvas = np.full((HSIZE, HSIZE, 3), 114, np.uint8)
+    canvas[:nh, :nw] = cv2.resize(frame, (nw, nh))
+    blob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+    sess = _get_hand21()
+    out = sess.run(None, {sess.get_inputs()[0].name: blob.transpose(2, 0, 1)[None]})[0]
+    hk = _decode(out, scale, 0, 0, nk=21)
+    roll2d = np.nan
+    lm = None
+    if hk is not None and float(np.mean(hk[:, 2])) >= HAND_LIVE_VIS:
+        lm = [[round(float(x) / W, 4), round(float(y) / H, 4)] for x, y, _ in hk]
+        v = hk[17, :2] - hk[5, :2]
+        roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
+    events = guide.update(t, roll2d=roll2d)
     return {"task": "hand", "t": round(t, 2), "lm": lm,
             "roll": None if np.isnan(roll2d) else round(roll2d, 1),
             "events": events}
