@@ -34,6 +34,11 @@ CONFIG = {
     # heavy-tailed noise from occasionally missed turning points. While strides
     # are detected the speed rule therefore stays silent; the absolute clock
     # bands below apply to stationary practice only.
+    # Speed/tempo feedback is disabled ENTIRELY for now (decision 2026-08-06):
+    # the stride-synchronised judgement needs a redesign and a calibrated
+    # exemplar, and the absolute clock bands kept firing on brisk stationary
+    # practice. Better no tempo advice than miscalibrated tempo advice.
+    "SPEED_FEEDBACK": False,
     "SYNC_SPEED": False,   # enable after redesign (window-robust estimator)
     "SYNC_LO": 0.40,
     "SYNC_HI": 2.50,
@@ -248,11 +253,15 @@ class FarGuidance:
                     out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
             else:
                 self.width_run = 0
+            if not c.get("SPEED_FEEDBACK"):
+                pass                        # tempo coaching postponed entirely
             self.sweep_durs.append((t, dur))
             self.sweep_durs = [(ts, d) for (ts, d) in self.sweep_durs if t - ts <= c["SYNC_WIN"]]
             strides = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
             sweeps = [d for (ts, d) in self.sweep_durs]
-            if strides:
+            if not c.get("SPEED_FEEDBACK"):
+                pass                        # no tempo cues of any kind
+            elif strides:
                 # walking: tempo-synchronised judgement is postponed (see
                 # SYNC_SPEED above) — better silent than miscalibrated.
                 if c.get("SYNC_SPEED") and len(strides) >= 3 and len(sweeps) >= 3:

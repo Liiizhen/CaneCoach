@@ -122,5 +122,7 @@ the unit layers above isolate logic without I/O instead of mocking.
   restart; fine for a single-instance demo, not for production.
 - **Out-of-step detection needs feet in frame.** The gait rule gates on ankle
   confidence and disables itself when feet leave the picture; sensitivity
-  thresholds are provisional. The tempo rule is currently an absolute
-  threshold rather than step-matched.
+  thresholds are provisional.
+- **Tempo feedback is disabled.** Sweep-speed cues are postponed behind a
+  feature flag pending a stride-synchronised redesign and a calibrated
+  speed-fault exemplar — no labelled example of a speed fault exists yet.

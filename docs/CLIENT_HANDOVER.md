@@ -17,7 +17,9 @@ timestamped annotations. Recording is used only for consented review.
 Coached skills, per the agreed scope:
 1. **Wrist rolling** (close-up hand view) — rolling is a fault to correct
 2. **Sweep width** (far view) — cane arc coverage relative to shoulder width
-3. **Sweep rhythm/speed** (far view)
+3. **Sweep rhythm/speed** (far view) — *cueing currently disabled: postponed
+   behind a feature flag pending a stride-synchronised redesign; no labelled
+   speed-fault exemplar exists to calibrate against*
 4. **Out-of-step / cane–gait coordination** (far view) — the cane tip should
    tap opposite the stepping foot, per the client's written definition
 

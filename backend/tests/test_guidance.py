@@ -125,19 +125,27 @@ class TestSweepWidth:
 
 
 class TestSweepSpeed:
-    def test_fast_sweep_cues_slow_down(self):
-        ev = run_far(triangle(-22, 22, half_period=0.4))       # dur < T_FAST
+    """Tempo feedback is postponed entirely (decision 2026-08-06): the
+    synchronised judgement awaits a redesign and a calibrated exemplar, and
+    the absolute bands fired on brisk stationary practice. No speed cue may
+    fire under any condition until SPEED_FEEDBACK is turned back on."""
+
+    def test_fast_sweep_is_silent(self):
+        ev = run_far(triangle(-22, 22, half_period=0.4))
+        assert "speed" not in kinds(ev)
+
+    def test_slow_sweep_is_silent(self):
+        ev = run_far(triangle(-22, 22, half_period=2.0, cycles=3))
+        assert "speed" not in kinds(ev)
+
+    def test_reenabled_absolute_band_still_works(self):
+        import copy
+        cfg = copy.deepcopy(CONFIG); cfg["SPEED_FEEDBACK"] = True
+        g = FarGuidance(cfg)
+        ev = []
+        for t, x in triangle(-22, 22, half_period=0.4):
+            ev += g.update(t, body_angle=x)
         assert "slow down" in cues(ev)
-
-    def test_slow_sweep_cues_faster(self):
-        ev = run_far(triangle(-22, 22, half_period=2.0, cycles=3))   # dur > T_SLOW
-        assert "a bit faster" in cues(ev)
-
-    def test_jitter_reversals_never_cue(self):
-        # sub-T_MIN half-cycles are detector jitter: fast AND out of band, yet silent
-        ev = run_far(triangle(-22, 22, half_period=0.1, dt=0.02))
-        assert "slow down" not in cues(ev) or all(
-            e["value"] >= CONFIG["T_MIN"] for e in ev if e["kind"] == "speed")
 
 
 class TestDrift:
@@ -307,7 +315,6 @@ class TestBandMargin:
         assert "sweep a little wider" in cues(ev)
 
     def test_borderline_speed_is_not_cued(self):
-        # half-sweeps just inside the fast band edge
         ev = run_far(triangle(-22, 22, half_period=CONFIG["T_FAST"] * 0.97))
         assert "speed" not in kinds(ev)
 
@@ -342,10 +349,10 @@ class TestStrideSynchronisedSpeed:
             assert "speed" not in kinds(after), (sweep_half, stride_half)
 
     def test_sync_rule_still_works_when_reenabled(self):
-        # the postponed implementation stays testable behind its flag
+        # the postponed implementation stays testable behind its flags
         import copy
         from app.cv.guidance import CONFIG as _C
-        cfg = copy.deepcopy(_C); cfg["SYNC_SPEED"] = True
+        cfg = copy.deepcopy(_C); cfg["SYNC_SPEED"] = True; cfg["SPEED_FEEDBACK"] = True
         g = FarGuidance(cfg)
         ev = []
         ang = triangle(-22, 22, half_period=1.5, dt=0.02, cycles=5)
@@ -355,7 +362,6 @@ class TestStrideSynchronisedSpeed:
             ev += g.update(t, body_angle=a, gait=(s2, 0.3, -0.3, -planted))
         assert "a bit faster" in cues(ev)
 
-    def test_standing_still_keeps_the_absolute_bands(self):
-        # no gait at all: the original clock-based rule still protects
+    def test_standing_still_is_also_silent(self):
         ev = run_far(triangle(-22, 22, half_period=0.4))
-        assert "slow down" in cues(ev)
+        assert "speed" not in kinds(ev)
