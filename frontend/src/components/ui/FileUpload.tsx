@@ -5,6 +5,7 @@ import { ProgressBar } from './ProgressBar';
 
 interface FileUploadProps {
   onFileSelect: (file: File) => void;
+  onReject?: (reason: string) => void;
   progress: number;
   selectedFile: File | null;
   error?: string;
@@ -13,10 +14,21 @@ interface FileUploadProps {
 const MAX_SIZE = 500 * 1024 * 1024;
 const ACCEPTED = { 'video/mp4': ['.mp4'], 'video/quicktime': ['.mov'], 'video/x-msvideo': ['.avi'] };
 
-export function FileUpload({ onFileSelect, progress, selectedFile, error }: FileUploadProps) {
-  const onDrop = useCallback((accepted: File[]) => {
-    if (accepted.length > 0) onFileSelect(accepted[0]);
-  }, [onFileSelect]);
+export function FileUpload({ onFileSelect, onReject, progress, selectedFile, error }: FileUploadProps) {
+  const onDrop = useCallback((accepted: File[], rejections: import('react-dropzone').FileRejection[]) => {
+    if (accepted.length > 0) {
+      onFileSelect(accepted[0]);
+      return;
+    }
+    if (rejections.length > 0 && onReject) {
+      // the dropzone filter used to swallow these silently: a PDF dropped
+      // here produced no reaction at all
+      const code = rejections[0].errors[0]?.code;
+      onReject(code === 'file-too-large'
+        ? 'That file is larger than the 500 MB limit.'
+        : 'That file is not a video. Please choose an .mp4, .mov or .avi file.');
+    }
+  }, [onFileSelect, onReject]);
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,

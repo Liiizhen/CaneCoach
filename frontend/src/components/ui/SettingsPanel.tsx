@@ -55,6 +55,11 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             id="speech-enabled"
             checked={speechEnabled}
             onChange={(e) => setSpeechEnabled(e.target.checked)}
+            onKeyDown={(e) => {
+              // native checkboxes toggle on Space only; vision-impaired users
+              // reach for Enter just as often, so honour both
+              if (e.key === 'Enter') { e.preventDefault(); setSpeechEnabled(!speechEnabled); }
+            }}
             className="accent-[var(--color-accent)] w-4 h-4"
             data-announce="Speech"
           />
@@ -92,6 +97,9 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             id="focus-announce"
             checked={focusAnnouncerEnabled}
             onChange={(e) => setFocusAnnouncerEnabled(e.target.checked)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); setFocusAnnouncerEnabled(!focusAnnouncerEnabled); }
+            }}
             className="accent-[var(--color-accent)] w-4 h-4"
             data-announce="Focus Announcements"
           />

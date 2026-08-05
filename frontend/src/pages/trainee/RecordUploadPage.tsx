@@ -112,7 +112,17 @@ export function RecordUploadPage() {
         </div>
       </Card>
       <Card padding="lg">
-        <FileUpload onFileSelect={handleFileSelect} progress={progress} selectedFile={selectedFile} error={error} />
+        <FileUpload
+          onFileSelect={handleFileSelect}
+          onReject={(reason) => {
+            setError(reason);
+            speak(reason);
+            addNotification({ type: 'error', message: reason });
+          }}
+          progress={progress}
+          selectedFile={selectedFile}
+          error={error}
+        />
       </Card>
       <div className="flex gap-3">
         <Button fullWidth onClick={handleUpload} disabled={!selectedFile || status === 'uploading' || status === 'analyzing'} loading={status === 'uploading' || status === 'analyzing'} data-announce="Upload and Analyze button">
