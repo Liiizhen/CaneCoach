@@ -22,8 +22,24 @@ CONFIG = {
     "ANG_LO": 27.0,        # swing below => arc too narrow, feet exposed -> "wider"
     "ANG_HI": 60.0,        # swing above => arc too wide -> "narrower"
     "ANG_DB": 8.0,         # reversal deadband (deg) to ignore jitter
-    "T_FAST": 0.6,         # half-sweep faster than this => coverage gaps -> "slow down"
-    "T_SLOW": 1.6,         # half-sweep slower than this => too slow -> "a bit faster"
+    # Speed is judged against the WALK, not the clock, whenever strides are
+    # available: the client's written ideal is one tap per step, and on his own
+    # good-technique clips the sweep/stride period ratio sits at 1.02-1.07.
+    # A sweep half-cycle outside [SYNC_LO, SYNC_HI] x the recent median stride
+    # cues; the absolute bands below remain only as the standing-still fallback
+    # (stationary practice has no stride to compare against).
+    # Stride-synchronised speed judgement is POSTPONED (decision 2026-08-06):
+    # every clip the client supplied sits at a tempo ratio of ~1, so there is
+    # no exemplar to calibrate a band against, and the local ratio estimate has
+    # heavy-tailed noise from occasionally missed turning points. While strides
+    # are detected the speed rule therefore stays silent; the absolute clock
+    # bands below apply to stationary practice only.
+    "SYNC_SPEED": False,   # enable after redesign (window-robust estimator)
+    "SYNC_LO": 0.40,
+    "SYNC_HI": 2.50,
+    "SYNC_WIN": 5.0,       # strides older than this no longer represent the walk
+    "T_FAST": 0.6,         # standing fallback: half-sweep faster => "slow down"
+    "T_SLOW": 1.6,         # standing fallback: half-sweep slower => "a bit faster"
     "T_MIN": 0.25,         # half-sweeps shorter than this are detector jitter, not motion
     "DRIFT_DEG": 12.0,     # |mean turning-point angle| above => arc off-centre (calibrated:
                            # good +-8 max, asymmetric-fault clips +-17..21)
@@ -43,8 +59,27 @@ CONFIG = {
     # Client definition: the cane tip should be on the side of the REAR foot,
     # i.e. opposite the stepping foot. step signal = ankle-y difference / torso.
     "STEP_DB": 0.12,        # reversal deadband on the step signal (torso units)
-    "STEP_SIG": 0.05,       # |lateral| below this => side ambiguous, skip the event
-    "STEP_BAD": 3,          # mismatched step events (of the last 4) => cue
+    # A real stride swings the ankles far and slowly; keypoint jitter produces
+    # small, fast reversals that clear the deadband but are not steps. Measured
+    # on the client's clips: genuine strides 0.9-1.4 torso units over 0.3-1.1 s,
+    # jitter 0.12-0.5 over 0.02-0.2 s. Without these gates the jitter fills the
+    # 4-step window and a correctly-alternating walk reads as out of step.
+    "STEP_AMP": 0.6,        # half-cycle swing below this is not a stride
+    "STEP_TMIN": 0.2,       # half-cycle shorter than this is not a stride
+    # Mid-swing the tip crosses the body, so its side means nothing there; only
+    # judge an event once the tip is clearly to one side.
+    "STEP_SIG": 0.10,       # |tip lateral| below this => tip mid-swing, skip the event
+    # All four of the last four strides must be on the cane's side. The client's
+    # definition is strict alternation, so a genuine fault is sustained; 3-of-4
+    # let a single mis-detected stride convict a correctly-alternating walk.
+    "STEP_BAD": 4,          # same-side step events (of the last 4) => cue
+    # A measured value sitting on a band edge is a coin flip, not a fault: on the
+    # client's good-technique clips the only cues left were a sweep of 26.7 deg
+    # against a 27 deg band and a half-sweep of 0.58 s against 0.60 s. Coaching
+    # on those is worse than silence, so a cue needs to clear its band by this
+    # fraction. The labelled faults are far past it (narrow arcs 19-23 deg,
+    # wide 68-83), so nothing real is lost.
+    "BAND_MARGIN": 0.05,
     # ---- debounce ----
     "COOLDOWN": 2.0,
 }
@@ -130,6 +165,8 @@ class FarGuidance:
         self.step = Reversal(cfg["STEP_DB"])
         self._gait = None      # latest (step, lat_l, lat_r, tip) sample
         self.step_hits = []    # recent step events: True = tip on stepping-foot side
+        self.strides = []      # recent (t, duration) of qualifying strides -> walk tempo
+        self.sweep_durs = []   # recent (t, duration) of sweep half-cycles -> sweep tempo
 
     def _update_gait(self, t, gait, conf, out):
         """Out-of-step: at each step event compare the stepping foot's lateral
@@ -141,12 +178,21 @@ class FarGuidance:
         ev = self.step.update(t, gait[0])
         if not ev:
             return
-        step, lat_l, lat_r, tip = self._gait
-        # peak > 0: L ankle lower in frame => left foot is the planted/front foot
-        front_lat = lat_l if ev["side"] > 0 else lat_r
-        if abs(front_lat) < c["STEP_SIG"] or abs(tip) < c["STEP_SIG"]:
-            return                      # sides ambiguous (feet together / tip centred)
-        self.step_hits.append(front_lat * tip > 0)
+        if ev["amp"] < c["STEP_AMP"] or ev["dur"] < c["STEP_TMIN"]:
+            return                      # keypoint jitter, not a stride
+        self.strides.append((t, ev["dur"]))
+        self.strides = [(ts, d) for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
+        tip = self._gait[3]
+        if abs(tip) < c["STEP_SIG"]:
+            return                      # tip crossing the midline: no side to judge
+        # peak > 0: L ankle lower in frame => the LEFT foot is the one forward.
+        # The model labels the ankles, so the stepping foot's side is known
+        # outright. Inferring it from that foot's lateral offset instead threw
+        # away most strides — walking straight at the camera keeps both feet
+        # near the midline — and the two agree on 98% of events anyway.
+        # A person's left foot appears on the image right, so left => +1.
+        foot_side = 1 if ev["side"] > 0 else -1
+        self.step_hits.append((tip > 0) == (foot_side > 0))
         self.step_hits = self.step_hits[-4:]
         if len(self.step_hits) >= c["STEP_BAD"] and sum(self.step_hits) >= c["STEP_BAD"]:
             frac = sum(self.step_hits) / len(self.step_hits)
@@ -162,26 +208,46 @@ class FarGuidance:
         # hand-midline posture check (independent of sweep cycling)
         if grip_off is not None and not np.isnan(grip_off):
             g = self.goff(grip_off)
-            if g is not None and abs(g) > c["HAND_OFF"]:
+            if g is not None and abs(g) > c["HAND_OFF"] * (1 + c["BAND_MARGIN"]):
                 out.append(self.db.fire(t, "hand", "move your hand to the midline", g, conf))
         if body_angle is None or np.isnan(body_angle):
             return [e for e in out if e]
         hc = self.sweep.update(t, self.ang(body_angle))
         if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
             amp = hc["amp"]; dur = hc["dur"]
-            if amp < c["ANG_LO"]:
+            lo, hi = 1 - c["BAND_MARGIN"], 1 + c["BAND_MARGIN"]
+            if amp < c["ANG_LO"] * lo:
                 out.append(self.db.fire(t, "width", "sweep a little wider", amp, conf))
-            elif amp > c["ANG_HI"]:
+            elif amp > c["ANG_HI"] * hi:
                 out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
-            if dur < c["T_FAST"]:
-                out.append(self.db.fire(t, "speed", "slow down", dur, conf))
-            elif dur > c["T_SLOW"]:
-                out.append(self.db.fire(t, "speed", "a bit faster", dur, conf))
+            self.sweep_durs.append((t, dur))
+            self.sweep_durs = [(ts, d) for (ts, d) in self.sweep_durs if t - ts <= c["SYNC_WIN"]]
+            strides = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
+            sweeps = [d for (ts, d) in self.sweep_durs]
+            if strides:
+                # walking: tempo-synchronised judgement is postponed (see
+                # SYNC_SPEED above) — better silent than miscalibrated.
+                if c.get("SYNC_SPEED") and len(strides) >= 3 and len(sweeps) >= 3:
+                    ratio = float(np.median(sweeps)) / float(np.median(strides))
+                    if ratio < c["SYNC_LO"]:
+                        out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
+                    elif ratio > c["SYNC_HI"]:
+                        out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
+            elif not strides:
+                # genuinely stationary practice: the clock bands still apply.
+                # (Any detected stride suppresses them instead — during walk
+                # warm-up the tempo comparison simply isn't ready yet, and the
+                # absolute bands were exactly the source of the old false
+                # "slow down" on brisk-but-in-step walkers.)
+                if dur < c["T_FAST"] * lo:
+                    out.append(self.db.fire(t, "speed", "slow down", dur, conf))
+                elif dur > c["T_SLOW"] * hi:
+                    out.append(self.db.fire(t, "speed", "a bit faster", dur, conf))
             # drift: turning-point angles should straddle 0 (arc centred on torso)
             self.peaks.append(hc["peak"]); self.peaks = self.peaks[-6:]
             if len(self.peaks) >= 4:
                 m = float(np.mean(self.peaks))
-                if abs(m) > c["DRIFT_DEG"]:
+                if abs(m) > c["DRIFT_DEG"] * (1 + c["BAND_MARGIN"]):
                     side = "right" if m > 0 else "left"
                     out.append(self.db.fire(t, "drift", f"arc off-centre ({side})", m, conf))
         return [e for e in out if e]

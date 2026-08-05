@@ -115,7 +115,42 @@ def _decode(out, scale, dx, dy, nk=None):
     return kp
 
 
-def _geometry(kp):
+class PivotLock:
+    """Which wrist the cane rotates about, held steady across frames.
+
+    The pivot is the wrist nearest the grip, but deciding that every frame makes
+    it flip whenever the two wrists are near-equidistant (both hands in front of
+    the body, or a jittering grip keypoint). The two wrists are a shoulder-width
+    apart, so a flip swings the measured cane angle between two baselines and
+    the width/speed rules read that as motion. The choice is therefore held and
+    only revisited once a second, and only changes when the other wrist is
+    clearly closer.
+    """
+    RELOCK_S = 1.0
+    MARGIN = 0.6          # the other wrist must be this much closer to take over
+
+    def __init__(self):
+        self.idx = None
+        self.t_last = -1e9
+
+    def pick(self, kp, t):
+        grip = kp[6, :2]
+        dist = {i: float(np.linalg.norm(kp[i, :2] - grip))
+                for i in (4, 5) if kp[i, 2] >= VIS}
+        if not dist:
+            self.idx = None
+            return grip                       # no wrist visible: grip is the fallback
+        if self.idx not in dist:
+            self.idx, self.t_last = min(dist, key=dist.get), t
+        elif t - self.t_last >= self.RELOCK_S:
+            self.t_last = t
+            other = next((i for i in dist if i != self.idx), None)
+            if other is not None and dist[other] < dist[self.idx] * self.MARGIN:
+                self.idx = other
+        return kp[self.idx, :2]
+
+
+def _geometry(kp, pivot=None):
     """12-kpt array -> (body_angle, grip_off) or (nan, nan).
 
     Torso axis falls back to the hip-line perpendicular when shoulders are out
@@ -142,8 +177,11 @@ def _geometry(kp):
     right = np.array([-down[1], down[0]])
     if right[0] < 0:
         right = -right
-    wr = [kp[i, :2] for i in (4, 5) if ok(i)]
-    piv = min(wr, key=lambda w: np.linalg.norm(w - grip)) if wr else grip
+    if pivot is not None:
+        piv = pivot                           # held by a PivotLock across frames
+    else:
+        wr = [kp[i, :2] for i in (4, 5) if ok(i)]
+        piv = min(wr, key=lambda w: np.linalg.norm(w - grip)) if wr else grip
     cv_ = tip - piv
     nc = np.linalg.norm(cv_)
     if nc < 1e-3:
@@ -237,6 +275,7 @@ def _sweep_events(video_path):
     sess = _get_student()
     in_name = sess.get_inputs()[0].name
     guide = FarGuidance()
+    pivot = PivotLock()
     cap = cv2.VideoCapture(video_path)
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or 30
@@ -253,7 +292,7 @@ def _sweep_events(video_path):
             body_angle = grip_off = np.nan
             gait = None
             if kp is not None:
-                body_angle, grip_off = _geometry(kp)
+                body_angle, grip_off = _geometry(kp, pivot.pick(kp, t))
                 gait = _step_signals(kp)
                 if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
                     ka = _knuckle_angle(f, kp)
@@ -489,7 +528,13 @@ def sweep_live_frame(frame, t: float, guide) -> dict:
     kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
     body_angle = grip_off = np.nan
     if kp is not None:
-        body_angle, grip_off = _geometry(kp)
+        # the lock must survive between frames; the guide is the session-scoped
+        # object the caller already keeps, so it carries the pivot state too
+        lock = getattr(guide, "_pivot_lock", None)
+        if lock is None:
+            lock = PivotLock()
+            guide._pivot_lock = lock
+        body_angle, grip_off = _geometry(kp, lock.pick(kp, t))
     events = guide.update(t, body_angle=body_angle, grip_off=grip_off,
                           gait=_step_signals(kp))
     out_kp = None

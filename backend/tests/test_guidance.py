@@ -177,14 +177,15 @@ class TestHandMidline:
 # ------------------------------------------------------- out-of-step (gait)
 
 def gait_samples(tip_follows_stepping_foot, cycles=8, dt=0.05, half_period=0.4):
-    """Synthetic gait: step signal oscillates +/-0.4; ankles sit at -/+0.3 lateral.
-    peak side > 0 => left foot planted (lat_l = -0.3). Out-of-step technique means
-    the tip is on the SAME side as the planted/stepping foot at that moment."""
+    """Synthetic gait: step signal oscillates +/-0.4. peak side > 0 => the left
+    foot is forward. Out-of-step technique means the tip is on the SAME side as
+    the stepping foot at that moment."""
     samples = []
     for t, s in triangle(-0.4, 0.4, half_period=half_period, dt=dt, cycles=cycles):
-        planted_lat = -0.3 if s > 0 else 0.3
+        # a person's left foot appears on the image RIGHT, so its lateral is +
+        planted_lat = 0.3 if s > 0 else -0.3
         tip = planted_lat if tip_follows_stepping_foot else -planted_lat
-        samples.append((t, (s, -0.3, 0.3, tip)))
+        samples.append((t, (s, 0.3, -0.3, tip)))
     return samples
 
 
@@ -251,3 +252,110 @@ class TestRoll:
         g = NearGuidance()
         g.update(0.0, roll2d=10.0)
         assert g.update(0.1, roll2d=-175.0) == []              # ROLL_JUMP gate
+
+
+class TestStepEventGating:
+    """Regression: keypoint jitter used to fill the step window, so a walk that
+    alternates correctly was cued as out of step (found on the client's
+    'arc too wide left / too narrow right' clip, which is not a gait fault)."""
+
+    def test_jitter_sized_reversals_are_not_steps(self):
+        g = FarGuidance()
+        ev = []
+        # amplitude 0.3 (< STEP_AMP) at a fast cadence: real signal shape, but
+        # far too small and quick to be a stride
+        for t, s in triangle(-0.15, 0.15, half_period=0.15, cycles=20):
+            ev += g.update(t, gait=(s, -0.3, 0.3, (-0.3 if s > 0 else 0.3)))
+        assert "step" not in kinds(ev)
+
+    def test_mid_swing_events_are_skipped(self):
+        g = FarGuidance()
+        ev = []
+        # strides are real, but the tip is crossing the midline: no side to judge
+        for t, s in gait_samples(tip_follows_stepping_foot=True, half_period=0.5):
+            step, ll, lr, _ = s
+            ev += g.update(t, gait=(step, ll, lr, 0.02))
+        assert "step" not in kinds(ev)
+
+    def test_one_odd_stride_does_not_convict_a_good_walk(self):
+        g = FarGuidance()
+        ev = []
+        for i, (t, s) in enumerate(gait_samples(tip_follows_stepping_foot=False, half_period=0.5)):
+            step, ll, lr, tip = s
+            if i % 97 == 0:                     # occasional mis-detected side
+                tip = -tip
+            ev += g.update(t, gait=(step, ll, lr, tip))
+        assert "step" not in kinds(ev)
+
+
+class TestBandMargin:
+    """A value sitting on a band edge is a coin flip, not a fault: coaching a
+    trainee whose sweep is 26.7 deg against a 27 deg band is worse than silence
+    (found on the client's own good-technique clips)."""
+
+    def test_borderline_width_is_not_cued(self):
+        # swings of ~26 deg: inside the 27 deg band but within its margin
+        ev = run_far(triangle(-13.4, 13.4, half_period=1.0, dt=0.02))
+        assert "width" not in kinds(ev)
+
+    def test_just_past_the_margin_is_cued(self):
+        ev = run_far(triangle(-13.0, 13.0, half_period=1.0, dt=0.02))
+        assert "sweep a little wider" in cues(ev)
+
+    def test_clearly_narrow_width_is_still_cued(self):
+        ev = run_far(triangle(-10, 10, half_period=1.0))
+        assert "sweep a little wider" in cues(ev)
+
+    def test_borderline_speed_is_not_cued(self):
+        # half-sweeps just inside the fast band edge
+        ev = run_far(triangle(-22, 22, half_period=CONFIG["T_FAST"] * 0.97))
+        assert "speed" not in kinds(ev)
+
+
+class TestStrideSynchronisedSpeed:
+    """Speed is judged against the walk when strides are available (the
+    client's written ideal: one tap per step; his good clips ratio 1.02-1.07).
+    The absolute clock bands apply only when standing still."""
+
+    def _walk(self, sweep_half, stride_half, seconds=12.0, dt=0.02):
+        g = FarGuidance()
+        ev = []
+        ang = triangle(-22, 22, half_period=sweep_half, dt=dt,
+                       cycles=int(seconds / (2 * sweep_half)) + 1)
+        stp = triangle(-0.4, 0.4, half_period=stride_half, dt=dt,
+                       cycles=int(seconds / (2 * stride_half)) + 1)
+        for (t, a), (_, s) in zip(ang, stp):         # same dt: align by index
+            planted = 0.3 if s > 0 else -0.3
+            gait = (s, 0.3, -0.3, -planted)          # tip opposite: gait is clean
+            ev += g.update(t, body_angle=a, gait=gait)
+        return ev
+
+    def test_walking_never_produces_speed_cues_while_postponed(self):
+        # Decision 2026-08-06: every client clip sits at tempo ratio ~1 and no
+        # speed-fault exemplar exists, so speed judgement while walking is
+        # postponed entirely — fast, slow or matched, the walk stays silent.
+        for sweep_half, stride_half in ((0.5, 0.5), (1.5, 0.5), (0.25, 0.75)):
+            ev = self._walk(sweep_half=sweep_half, stride_half=stride_half)
+            # before the first stride lands the system cannot know a walk has
+            # begun, so ignore that boot window; once strides exist, silence.
+            after = [e for e in ev if e["t"] > 2 * stride_half + 0.5]
+            assert "speed" not in kinds(after), (sweep_half, stride_half)
+
+    def test_sync_rule_still_works_when_reenabled(self):
+        # the postponed implementation stays testable behind its flag
+        import copy
+        from app.cv.guidance import CONFIG as _C
+        cfg = copy.deepcopy(_C); cfg["SYNC_SPEED"] = True
+        g = FarGuidance(cfg)
+        ev = []
+        ang = triangle(-22, 22, half_period=1.5, dt=0.02, cycles=5)
+        stp = triangle(-0.4, 0.4, half_period=0.5, dt=0.02, cycles=15)
+        for (t, a), (_, s2) in zip(ang, stp):
+            planted = 0.3 if s2 > 0 else -0.3
+            ev += g.update(t, body_angle=a, gait=(s2, 0.3, -0.3, -planted))
+        assert "a bit faster" in cues(ev)
+
+    def test_standing_still_keeps_the_absolute_bands(self):
+        # no gait at all: the original clock-based rule still protects
+        ev = run_far(triangle(-22, 22, half_period=0.4))
+        assert "slow down" in cues(ev)
