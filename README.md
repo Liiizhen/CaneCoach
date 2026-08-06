@@ -4,12 +4,15 @@ A remote cane-guidance and supervision platform for vision-impaired mobility
 training. COMP9900 26T2, Project 31 — Team F15C-DONUT.
 
 A trainee practises long-cane technique in front of a standard webcam; the
-platform runs real-time computer vision (hand rolling, sweep width, sweep
-speed, out-of-step gait coordination) and speaks immediate corrective
-feedback. A supervisor can watch live sessions remotely, replay recordings
+platform runs real-time computer vision (hand rolling, sweep width, hand
+position, out-of-step gait coordination) and speaks immediate corrective
+feedback. Sweep-speed cueing is implemented but disabled — see
+[Known limitations](#known-limitations). A supervisor can watch live sessions remotely, replay recordings
 with every cue on the timeline, and curate the AI's feedback.
 
-**Documentation:** [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) (plain-language,
+**Documentation:** [`docs/INSTALL.md`](docs/INSTALL.md) (installation manual —
+prerequisites, build, test walkthrough, troubleshooting) ·
+[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) (plain-language,
 for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.md)
 (architecture, operations, design decisions) · [`docs/API.md`](docs/API.md)
 (API contract)
@@ -53,14 +56,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (83 tests, no database, milliseconds to run):
+**1. Backend unit tests** (97 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 36 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 50 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
