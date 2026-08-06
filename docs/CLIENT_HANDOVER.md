@@ -66,7 +66,7 @@ PostgreSQL (users, sessions, events, annotations)
 | **Single distilled 14-kpt model** (person + cane grip/tip + ankles) instead of separate person-pose + cane detector | One forward pass: 13 ms CPU vs ~99 ms for the two-model stack; ankles enable gait (out-of-step) coaching next |
 | **Wrist as the sweep pivot** (not the grip) | Biomechanically the motion rotates about the wrist joint; measured closer agreement with instructor judgement |
 | **Rule-based feedback layer, not a classifier** | Cues must be explainable to trainees and auditable by supervisors; rules (macro-F1 0.85) also beat SVM/NB under our data scarcity |
-| **Variance-based rolling detection** (knuckle-angle variance over a window, threshold 60°) | Invariant to cross-domain model bias — validated zero-shot on the client's own clips (faulty ≈77° vs correct 15–34°) |
+| **Variance-based rolling detection** (knuckle-angle standard deviation over a 3 s window, threshold 100°) | Invariant to cross-domain model bias — true rolling measures 104–142° across both filming setups while steady sweeping stays at 15–93°. The threshold was raised from 60° after a second setup showed higher baseline knuckle jitter; windows above 150° are rejected as tracker glitches, since a wrist cannot oscillate that fast |
 | **ONNX Runtime CPU-only backend** | No GPU requirement for deployment; models are env-swappable (`STUDENT_ONNX`) for A/B testing |
 | **Supervisor cue curation** | A human stays over every AI cue before it reaches formal review — accuracy and accountability |
 | **Per-keypoint confidence gating (0.3)** | The model reports honest uncertainty (e.g. feet out of frame); rules and UI silently skip low-confidence points rather than guessing |
