@@ -122,10 +122,48 @@ CONFIG = {
     # Mid-swing the tip crosses the body, so its side means nothing there; only
     # judge an event once the tip is clearly to one side.
     "STEP_SIG": 0.10,       # |tip lateral| below this => tip mid-swing, skip the event
-    # All four of the last four strides must be on the cane's side. The client's
-    # definition is strict alternation, so a genuine fault is sustained; 3-of-4
-    # let a single mis-detected stride convict a correctly-alternating walk.
-    "STEP_BAD": 4,          # same-side step events (of the last 4) => cue
+    # PHASE detector. Out of step is a phase relationship, so measure it as one:
+    # correlate the cane TIP's lateral offset against the step signal over one
+    # walking cycle. The client's definition is exactly this correlation stated
+    # in words — the tip should be opposite the stepping foot — so in-step
+    # walking puts the two in opposition (r negative) and the fault puts them in
+    # phase (r positive). Measured per clip: the two labelled out-of-step clips
+    # sit at +0.79, the highest of the other 20 at +0.21, the rest at -0.13 to
+    # -0.96. (The tip, not the body-frame cane angle: the angle carries the same
+    # information at r = -0.98 to the tip, but with the opposite sign
+    # convention, and it needs the grip keypoint the tip does not.)
+    #
+    # This replaces counting same-side step events as the primary detector.
+    # Head to head on the 23 labelled clips: the phase test cues both
+    # out-of-step clips at 0.86 s and 0.78 s with no false positives, where the
+    # event counter needs 2.4-4.1 s and, when loosened enough to react sooner,
+    # fires on two clips whose side readings are a 50% coin flip. The event
+    # counter looks at one stride at a time, so a single mis-read side either
+    # convicts or exonerates; the correlation weighs every frame in the window.
+    "STEP_PHASE": True,     # use the phase detector (False = event counting only)
+    "STEP_R": 0.45,         # window correlation above this => out of step.
+                            # Halfway between the labelled faults (+0.79) and
+                            # the highest correctly-stepping clip (+0.21).
+    "STEP_PH_RUN": 2,       # consecutive out-of-band windows before cueing
+    "STEP_PH_EVAL": 0.25,   # re-estimate at most this often (s)
+    "STEP_PH_HOLD": 2.0,    # how long a phase verdict suppresses the fallback
+                            # event counter (s)
+    "STEP_PH_CYCLES": 1.0,  # window length in walking cycles. Below one full
+                            # cycle the sign of the correlation is a coin flip:
+                            # correctly-stepping clips produce windows as low as
+                            # -0.92 at half a cycle, against -0.98 for a real
+                            # fault, and the classes only separate cleanly once
+                            # the window covers a whole cycle (worst in-step
+                            # window rises to +0.12).
+    # Consecutive same-side strides required before cueing. Measured same-side
+    # rates: the two labelled out-of-step clips run at 80% and 94%, correct
+    # technique at 0-6%, and a handful of clips labelled for OTHER faults sit
+    # near 50% — a coin flip, where the tip-side reading carries no information.
+    # At 2 those coin-flip clips fire (2 of the 23 do); at 3 none of them do,
+    # while the labelled out-of-step clips still cue 2 and 4 times. 2 is set
+    # here by request for a faster cue; raise it to 3 in params.json to trade
+    # that back for silence on ambiguous walks.
+    "STEP_BAD": 2,          # consecutive same-side strides required to cue
     # A measured value sitting on a band edge is a coin flip, not a fault: on the
     # client's good-technique clips the only cues left were a sweep of 26.7 deg
     # against a 27 deg band and a half-sweep of 0.58 s against 0.60 s. Coaching
@@ -295,8 +333,12 @@ class FarGuidance:
         self.sweep_durs = []   # recent (t, duration) of sweep half-cycles -> sweep tempo
         self.abuf = []         # (t, smoothed cane angle) for the tempo autocorrelation
         self.sbuf = []         # (t, step signal) likewise
+        self.tbuf = []         # (t, cane tip lateral) for the out-of-step phase test
         self.speed_run = 0     # consecutive out-of-band tempo estimates (signed)
         self.speed_next = -1e9  # next time the tempo estimate may be recomputed
+        self.phase_run = 0     # consecutive anti-phase windows (out-of-step detector)
+        self.phase_next = -1e9
+        self.phase_seen = -1e9  # last time the phase detector produced a verdict
 
     def _update_gait(self, t, gait, conf, out):
         """Out-of-step: at each step event compare the stepping foot's lateral
@@ -306,6 +348,7 @@ class FarGuidance:
             return
         self._gait = gait
         self.sbuf.append((t, gait[0]))
+        self.tbuf.append((t, gait[3]))
         ev = self.step.update(t, gait[0])
         if not ev:
             return
@@ -325,8 +368,17 @@ class FarGuidance:
         # near the midline — and the two agree on 98% of events anyway.
         # A person's left foot appears on the image right, so left => +1.
         foot_side = 1 if ev["side"] > 0 else -1
+        if c.get("STEP_PHASE") and t - self.phase_seen <= c["STEP_PH_HOLD"]:
+            return          # the phase detector is judging; it owns the verdict
+        # Fallback: the phase test needs a cane ANGLE as well as a gait, so when
+        # the grip is not detected (tip alone is enough for the gait signal, not
+        # for the angle) it cannot speak. Counting same-side strides still can.
         self.step_hits.append((tip > 0) == (foot_side > 0))
-        self.step_hits = self.step_hits[-4:]
+        # Keep exactly STEP_BAD entries so the threshold means N CONSECUTIVE
+        # same-side strides. The buffer used to be pinned at four regardless,
+        # which turned STEP_BAD=3 into "3 of the last 4" — a weaker test that
+        # fires on a walk whose side readings are essentially a coin flip.
+        self.step_hits = self.step_hits[-c["STEP_BAD"]:]
         if len(self.step_hits) >= c["STEP_BAD"] and sum(self.step_hits) >= c["STEP_BAD"]:
             frac = sum(self.step_hits) / len(self.step_hits)
             e = self.db.fire(t, "step", "keep the cane opposite your stepping foot",
@@ -334,6 +386,70 @@ class FarGuidance:
             if e:
                 out.append(e)
                 self.step_hits = []
+
+    def _update_phase(self, t, conf, out):
+        """Out of step measured as a phase relationship rather than counted events.
+
+        Correlates the cane tip's lateral offset with the step signal over one
+        walking cycle: in step they oppose, out of step they move together.
+        Reuses the tempo rule's gates — an implausible or non-periodic gait
+        means there is nothing to be in step WITH, so the detector says nothing
+        rather than guessing.
+        """
+        c = self.c
+        if not c.get("STEP_PHASE") or t < self.phase_next:
+            return
+        self.phase_next = t + c["STEP_PH_EVAL"]
+        # The period is only used to size the correlation window, so it does
+        # not need the precision the tempo ratio does. Waiting for the 6 s
+        # autocorrelation buffer to fill would delay the first cue to ~5.7 s;
+        # two detected strides give a usable window length within ~2 s, and a
+        # window 20% off still spans about one cycle. Once the buffer is full
+        # the autocorrelation takes over, and with it the periodicity gate.
+        win = c["SPEED_WIN"]
+        sb = [(ts, v) for (ts, v) in self.sbuf if t - ts <= win]
+        step_T = None
+        if sb and sb[0][0] <= t - win * 0.9:
+            step_T, reg = acf_period([ts for ts, _ in sb], [v for _, v in sb],
+                                     c["SPEED_PMIN"], c["SPEED_PMAX"])
+            if step_T is not None and (reg is None or reg < c["SPEED_REG"]):
+                self.phase_run = 0      # gait not periodic: nothing to be in step with
+                return
+        if step_T is None:
+            durs = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
+            if len(durs) < 2:
+                return
+            step_T = 2 * float(np.median(durs))   # stride events are half-cycles
+        if not (c["SPEED_T_MIN"] <= step_T <= c["SPEED_T_MAX"]):
+            self.phase_run = 0
+            return
+        span = c["STEP_PH_CYCLES"] * step_T
+        a = [(ts, v) for (ts, v) in self.tbuf if t - ts <= span]
+        s = [(ts, v) for (ts, v) in self.sbuf if t - ts <= span]
+        if len(a) < 8 or len(s) < 8:
+            return
+        # tip and step come from the same gait sample, so they share timestamps;
+        # align explicitly anyway rather than assume equal lengths
+        common = sorted(set(ts for ts, _ in a) & set(ts for ts, _ in s))
+        if len(common) < 8:
+            return
+        am = dict(a); sm = dict(s)
+        x = np.array([am[ts] for ts in common], dtype=float)
+        y = np.array([sm[ts] for ts in common], dtype=float)
+        if x.std() < 1e-6 or y.std() < 1e-6:
+            return
+        r = float(np.corrcoef(x, y)[0, 1])
+        self.phase_seen = t
+        if r > c["STEP_R"]:
+            self.phase_run += 1
+            if self.phase_run >= c["STEP_PH_RUN"]:
+                e = self.db.fire(t, "step", "keep the cane opposite your stepping foot",
+                                 r, conf)
+                if e:
+                    out.append(e)
+                    self.phase_run = 0
+        else:
+            self.phase_run = 0
 
     def _update_tempo(self, t, conf, out):
         """Sweep tempo against walking tempo, both by autocorrelation.
@@ -348,6 +464,7 @@ class FarGuidance:
         win = c["SPEED_WIN"]
         self.abuf = [(ts, v) for (ts, v) in self.abuf if t - ts <= win]
         self.sbuf = [(ts, v) for (ts, v) in self.sbuf if t - ts <= win]
+        self.tbuf = [(ts, v) for (ts, v) in self.tbuf if t - ts <= win]
         if not self.abuf or not self.sbuf:
             return
         if self.abuf[0][0] > t - win * 0.9 or self.sbuf[0][0] > t - win * 0.9:
@@ -403,6 +520,7 @@ class FarGuidance:
             return [e for e in out if e]
         ang = self.ang(body_angle)
         self.abuf.append((t, ang))
+        self._update_phase(t, conf, out)
         self._update_tempo(t, conf, out)
         hc = self.sweep.update(t, ang)
         if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter

@@ -58,14 +58,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (114 tests, no database, milliseconds to run):
+**1. Backend unit tests** (122 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 67 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 75 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue

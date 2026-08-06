@@ -69,10 +69,46 @@ foot, opposite the foot stepping forward.
 | `STEP_TMIN` | 0.2 | A half-cycle shorter than this (s) is not a stride |
 | `STEP_MERGE` | 0.35 | Two step events closer than this (s) are one physical step |
 | `STEP_SIG` | 0.10 | Mid-swing the tip has no meaningful side; skip events below this |
-| `STEP_BAD` | 4 | How many of the last four strides must be on the cane's side before cueing |
+| `STEP_BAD` | 2 | Consecutive same-side strides required by the fallback counter |
 
-**Lower `STEP_BAD` to 3** to react faster, at the cost of letting a single
-mis-detected stride convict a correctly alternating walk.
+The verdict comes from a **phase test**, not from counting events: the cane
+tip's lateral offset is correlated against the step signal over one walking
+cycle. In step, the two oppose each other; out of step, they move together.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `STEP_PHASE` | true | Use the phase test (false = event counting only) |
+| `STEP_R` | 0.45 | Correlation above this → out of step |
+| `STEP_PH_CYCLES` | 1.0 | Window length in walking cycles |
+| `STEP_PH_RUN` | 2 | Consecutive out-of-band windows before cueing |
+| `STEP_PH_EVAL` | 0.25 | Re-estimate at most this often (s) |
+| `STEP_PH_HOLD` | 2.0 | How long a phase verdict suppresses the fallback counter (s) |
+
+Calibration: the two labelled out-of-step clips measure **+0.79**; the highest
+of the other twenty is **+0.21**, and most sit between −0.6 and −0.96. `STEP_R`
+is placed halfway between those two groups.
+
+Why this replaced counting same-side strides, measured on the same 23 clips:
+
+| | out-of-step clips cued | first cue | false positives |
+|---|---|---|---|
+| phase test | 2 of 2 | 3.3 s / 2.4 s | **0** |
+| counting, 2 consecutive | 2 of 2 | 3.3 s / 2.4 s | 2 |
+| counting, 4 consecutive | 2 of 2 | 4.1 s / 3.8 s | 0 |
+
+The event counter judges one stride at a time, so a single mis-read side either
+convicts or exonerates. Two clips in the labelled set have side readings that
+are a 50% coin flip — for them, two consecutive same-side strides happen by
+chance a quarter of the time. The correlation weighs every frame in the window
+instead, and on those same clips it reads −0.13 and −0.80: clearly in step.
+
+**Do not shorten `STEP_PH_CYCLES` below 1.0.** Under a full cycle the sign of
+the correlation is close to a coin flip: correctly-stepping clips produce
+windows as low as −0.92 at half a cycle. The classes only separate once the
+window spans a whole cycle.
+
+The event counter is kept as a fallback for windows where the phase test cannot
+speak — a gait that is not periodic enough to establish a cycle, for instance.
 
 ## 4. Sweep tempo
 

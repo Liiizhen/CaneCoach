@@ -200,6 +200,77 @@ class TestSweepSpeed:
         assert self.walk(1.15, 1.5, cfg=cfg) == []
 
 
+class TestOutOfStepPhase:
+    """Out of step is detected as a phase relationship: the cane TIP's lateral
+    offset correlated against the step signal over one walking cycle.
+
+    The client's definition is that correlation stated in words — the tip
+    should be opposite the stepping foot — so walking in step puts the two in
+    opposition and the fault puts them in phase. On the labelled clips the two
+    out-of-step recordings measure +0.79 and the highest of the other twenty
+    is +0.21.
+
+    This replaced counting same-side step events, which needed four consecutive
+    same-side strides to stay clean and fired on two clips whose side readings
+    are a coin flip when loosened to two.
+    """
+
+    @staticmethod
+    def walk(in_step, T=1.5, dur=20.0, fps=30.0, cfg=None, noise=0.0, seed=0,
+             quarter=False):
+        """A synthetic walker.
+
+        in_step=True puts the tip opposite the stepping foot (tip anti-phase
+        with the step signal); False puts it on the same side.
+        """
+        import copy
+        rng = np.random.default_rng(seed)
+        g = FarGuidance(cfg or copy.deepcopy(CONFIG))
+        phase = np.pi / 2 if quarter else (np.pi if in_step else 0.0)
+        ev = []
+        for i in range(int(dur * fps)):
+            t = i / fps
+            step = 1.2 * np.sin(2 * np.pi * t / T)
+            tip = 0.8 * np.sin(2 * np.pi * t / T + phase) + noise * rng.normal()
+            ev += g.update(t, body_angle=-35 * np.sin(2 * np.pi * t / T + phase),
+                           grip_off=0.0, gait=(step, -0.3, 0.3, tip))
+        return [e for e in ev if e["kind"] == "step"]
+
+    def test_in_step_is_silent(self):
+        assert self.walk(in_step=True) == []
+
+    def test_out_of_step_is_cued(self):
+        ev = self.walk(in_step=False)
+        assert ev and "opposite your stepping foot" in ev[0]["cue"]
+
+    def test_quarter_phase_is_not_cued(self):
+        """Halfway between in and out of step the correlation is near zero, which
+        is not evidence of a fault — the cue needs clear agreement."""
+        assert self.walk(in_step=False, quarter=True) == []
+
+    def test_cue_arrives_within_a_few_seconds(self):
+        assert self.walk(in_step=False)[0]["t"] < 5.0
+
+    def test_noise_does_not_manufacture_a_fault(self):
+        assert self.walk(in_step=True, noise=0.5) == []
+
+    def test_no_gait_no_verdict(self):
+        """Without ankles there is nothing to be in step with."""
+        ev = run_far(triangle(-22, 22, half_period=0.75, cycles=14))
+        assert "step" not in kinds(ev)
+
+    def test_implausible_stride_period_is_gated(self):
+        """A 0.3 s 'stride' is not walking; the detector must not judge against it."""
+        assert self.walk(in_step=False, T=0.3) == []
+
+    def test_event_counter_covers_the_phase_detector(self):
+        """The phase test needs the tip AND the gait. With the phase path off,
+        counting same-side strides still catches the fault."""
+        import copy
+        cfg = copy.deepcopy(CONFIG); cfg["STEP_PHASE"] = False; cfg["STEP_BAD"] = 2
+        assert self.walk(in_step=False, cfg=cfg)
+
+
 class TestAcfPeriod:
     """The period estimator itself. It replaced turning-point timing because a
     single missed reversal doubles that estimate; on the labelled clips the
