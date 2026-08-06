@@ -137,8 +137,11 @@ export function LiveSessionPage() {
       const s = await navigator.mediaDevices.getUserMedia({
         video: {
           deviceId: selectedDevice?.deviceId ? { exact: selectedDevice.deviceId } : undefined,
-          width: { ideal: 640 },
-          height: { ideal: 480 }
+          // 720p, not 480p: in hand mode the cane hand is a few dozen pixels
+          // across at 480p and the landmark model simply cannot see it. The
+          // sweep view captures at 480 regardless, so this costs it nothing.
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
         },
         audio: true
       });
@@ -315,12 +318,16 @@ export function LiveSessionPage() {
       stopCamera();          // camera must not stay on when not streaming
     };
 
-    // capture loop: send one ~480p JPEG at a time, wait for the result (backpressure)
+    // capture loop: one JPEG at a time, waiting for each result (backpressure)
     const capture = document.createElement('canvas');
     frameTimerRef.current = window.setInterval(() => {
       const v = videoRef.current;
       if (!v || v.readyState < 2 || inflightRef.current || ws.readyState !== WebSocket.OPEN) return;
-      const w = 480;
+      // The hand view needs the pixels: the cane hand is small in a far-view
+      // shot, and detection measured 0% at 480 wide, 29% at 960 and 34% at
+      // 1280 on the same clip. The sweep view reads a whole body and stays at
+      // 480, where it is already accurate and twice as fast.
+      const w = taskType === 'hand' ? 1280 : 480;
       const h = Math.round((v.videoHeight / v.videoWidth) * w) || 360;
       capture.width = w; capture.height = h;
       capture.getContext('2d')?.drawImage(v, 0, 0, w, h);

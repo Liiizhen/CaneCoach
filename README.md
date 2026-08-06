@@ -5,13 +5,15 @@ training. COMP9900 26T2, Project 31 — Team F15C-DONUT.
 
 A trainee practises long-cane technique in front of a standard webcam; the
 platform runs real-time computer vision (hand rolling, sweep width, hand
-position, out-of-step gait coordination) and speaks immediate corrective
-feedback. Sweep-speed cueing is implemented but disabled — see
-[Known limitations](#known-limitations). A supervisor can watch live sessions remotely, replay recordings
+position, sweep tempo, out-of-step gait coordination) and speaks immediate
+corrective feedback. Every threshold is editable in
+[`backend/app/cv/params.json`](backend/app/cv/params.json) without touching
+code — see [`docs/TUNING.md`](docs/TUNING.md). A supervisor can watch live sessions remotely, replay recordings
 with every cue on the timeline, and curate the AI's feedback.
 
 **Documentation:** [`docs/INSTALL.md`](docs/INSTALL.md) (installation manual —
 prerequisites, build, test walkthrough, troubleshooting) ·
+[`docs/TUNING.md`](docs/TUNING.md) (retuning the coaching thresholds) ·
 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) (plain-language,
 for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.md)
 (architecture, operations, design decisions) · [`docs/API.md`](docs/API.md)
@@ -24,7 +26,7 @@ for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.
 | Frontend | React 18 + Vite, react-router (role-split: trainee / supervisor) |
 | Backend  | FastAPI, layered (controllers / services / repositories)    |
 | Database | PostgreSQL                                                  |
-| CV       | Distilled 14-kpt YOLO11n-pose (ONNX Runtime, CPU) + MediaPipe Hands + rule-based guidance |
+| CV       | Distilled 14-kpt YOLO11n-pose + distilled 21-kpt hand21 (ONNX Runtime, CPU), MediaPipe Hands as fallback, rule-based guidance |
 | Infra    | Docker Compose, GitHub Actions CI                           |
 
 Architecture follows the proposal: backend layers (Fig 7), frontend portals
@@ -56,14 +58,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (97 tests, no database, milliseconds to run):
+**1. Backend unit tests** (126 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 50 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 79 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
@@ -114,18 +116,44 @@ the unit layers above isolate logic without I/O instead of mocking.
 
 - **Synchronous upload analysis.** `/api/upload/video` normalises the clip
   (≤480p/30 fps H.264, ~15x smaller than phone originals) then runs the CV
-  pipeline in the request (~1.3x real-time on CPU after normalisation). Very
-  long clips can still hit the frontend's 300 s timeout; production would move
-  this to a background worker with polling.
+  pipeline in the request. Very long clips can still hit the frontend's 300 s
+  timeout; production would move this to a background worker with polling.
+- **Uploads are analysed before they are normalised.** The rolling check reads
+  the hand, which does not survive the downscale: a far-view grip crop loses
+  three quarters of its pixels at 480p and hand21 then recovers a knuckle angle
+  on 8% of frames instead of 40% — too sparse for the three-second window the
+  roll rule needs, so rolling went undetected rather than reported. Analysis
+  therefore runs on the original and normalisation happens afterwards, purely
+  for the archive; the stored copy is still the small H.264 file every browser
+  can play.
 - **"Reviewed" means viewed.** The supervisor-review badge flips on the first
   successful supervisor access (audit-derived), not on an explicit sign-off.
 - **Tokens in query strings** for `<video>`, thumbnails and the live WebSocket
   (browsers cannot attach headers there); tokens may appear in server logs.
 - **In-memory logout blocklist.** Revoked JWTs are forgotten on backend
   restart; fine for a single-instance demo, not for production.
-- **Out-of-step detection needs feet in frame.** The gait rule gates on ankle
-  confidence and disables itself when feet leave the picture; sensitivity
-  thresholds are provisional.
-- **Tempo feedback is disabled.** Sweep-speed cues are postponed behind a
-  feature flag pending a stride-synchronised redesign and a calibrated
-  speed-fault exemplar — no labelled example of a speed fault exists yet.
+- **Live hand-roll coaching needs the whole body in shot.** The hand landmarks
+  come from hand21 run on a crop placed by the pose model's grip keypoint, so a
+  close-up of the hand alone gives it nothing to aim at. Detection also scales
+  hard with capture resolution — measured 0% at 480 px wide, 29% at 960 and 45%
+  at 1280 on the same clip — which is why the hand view captures at 1280 while
+  the sweep view stays at 480. `HAND21_LIVE=0` falls back to MediaPipe Hands,
+  which is the better choice for a genuine close-up but detected 1% of frames
+  on far-view footage where hand21 reaches 45%.
+- **Out-of-step and tempo need feet in frame and an intact stream.** Both gate
+  on ankle confidence and on how much of their window actually arrived: a
+  correlation over a window that is mostly dropped frames describes the
+  dropouts, not the trainee. Simulated at the live sweep rate of 8 fps, they
+  stay silent on correct technique up to 25% frame loss and still catch the
+  fault at 40%; above that the occasional false cue appears. Sensitivity
+  thresholds remain provisional.
+- **Tempo cueing has no positive exemplar.** Sweep tempo is judged as the ratio
+  of the sweep period to the walking period, both by autocorrelation, and the
+  band is silent on all 23 labelled clips. But every trainee filmed so far
+  sweeps once per stride, so the band is calibrated only against the negative
+  class: it sits where the estimator's noise floor allows a cue, not where an
+  O&M specialist says a fault begins. A labelled too-fast or too-slow recording
+  is needed before the cue can be trusted to fire correctly.
+- **Tempo needs the feet in frame and six seconds of tracking.** No ankles, an
+  implausible stride period, or a gait the detector is not tracking cleanly all
+  suppress it, by design — the alternative is timing the sweep against noise.

@@ -57,13 +57,14 @@ enter the invite code provided with your deployment.
 | "Arc off-centre (left/right)" | The whole arc has drifted to one side | Re-centre the sweep in front of you |
 | "Do not roll your wrist" | The wrist is rotating instead of moving side-to-side | Keep the grip steady; move from the wrist without rolling |
 | "Keep the cane opposite your stepping foot" | Cane tip and stepping foot are on the same side (out of step) | Tap left when the right foot steps, and right when the left foot steps |
+| "Slow down" | The cane is sweeping faster than you are walking | Aim for one sweep per step |
+| "A bit faster" | The cane is sweeping slower than you are walking | Aim for one sweep per step |
 
-CaneCoach does not currently comment on sweep speed or rhythm: tempo
-coaching is being redesigned around your walking pace and will return in a
-later version rather than risk wrong advice.
-
-The out-of-step cue needs your **feet visible** in the camera picture. If you
-stand too close, this check switches itself off rather than guessing.
+The last three cues need your **feet visible** in the camera picture. If you
+stand too close, or the camera cannot follow your feet, those checks switch
+themselves off rather than guess. The speed cues also need a few seconds of
+steady walking before they can say anything — they compare the rhythm of your
+sweep with the rhythm of your steps, and that takes a little while to measure.
 
 ## Uploading a recorded video (trainee)
 
