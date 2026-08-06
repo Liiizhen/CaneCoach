@@ -22,7 +22,7 @@
 | `backend/app` (sessions/data) | Alexander      |
 | `frontend` (trainee)     | Baole               |
 | `frontend` (supervisor)  | Miaowei             |
-| `cv/`                    | Nelson              |
+| `backend/app/cv`         | Nelson              |
 | `docs/`                  | Yijun               |
 
 ## Sprint 1 stories

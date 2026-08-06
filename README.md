@@ -45,8 +45,8 @@ Seed accounts (password `password`): `trainee@example.com`, `supervisor@example.
 
 ```
 backend/app/   controllers/ services/ repositories/ db.py main.py
+backend/app/cv/  pose model, geometry, rules layer, ONNX model files
 frontend/src/  pages/ auth/ api.js App.jsx
-cv/            real-time CV pipeline (Nelson — Sprint 2 spike)
 db/init.sql    schema + seed
 ```
 
