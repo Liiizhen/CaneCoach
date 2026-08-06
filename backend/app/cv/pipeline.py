@@ -279,13 +279,17 @@ def _knuckle_angle(frame, kp):
 def _scan_knuckles(video_path):
     """(t, knuckle_angle) samples for the rolling check, scanned at half frame rate.
 
-    Split out so the roll scan can run on a DIFFERENT file from the rest of the
-    analysis. Uploads are normalised to <=480p before analysis, which is fine
-    for the body but not for the hand: on a far-view shot the grip crop at 480p
-    is a quarter of the pixels it has in the original, and hand21 recovers a
-    knuckle angle on 8% of frames instead of 40%. The roll post-pass needs
-    eight samples inside a three-second window, so at that density no window
-    ever qualifies and rolling goes undetected rather than reported.
+    Kept separate from _sweep_events so the roll scan can be pointed at another
+    file when the caller has one — the upload path analyses the original before
+    normalising, so it does not need this, but an already-normalised archive
+    would.
+
+    Resolution matters here more than anywhere else in the pipeline: on a
+    far-view shot the grip crop at 480p holds a quarter of the pixels it has in
+    the original, and hand21 recovers a knuckle angle on 8% of frames instead
+    of 40%. The roll post-pass needs eight samples inside a three-second
+    window, so at that density no window qualifies and rolling goes undetected
+    rather than reported.
     """
     sess = _get_student()
     in_name = sess.get_inputs()[0].name

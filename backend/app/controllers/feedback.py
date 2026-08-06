@@ -138,17 +138,16 @@ async def upload_and_analyse(
     def _analyse_and_store(suffix):
         """ffmpeg + whole-video inference + DB + file move: seconds to minutes of
         blocking work, so it runs in a worker thread (live sockets share the loop)."""
-        norm = _normalise_upload(tmp.name)
-        if norm:
-            # Keep the original until analysis is done: the rolling check reads
-            # the hand, which does not survive the downscale to 480p (a far-view
-            # grip crop loses three quarters of its pixels and the knuckle angle
-            # is recovered on 8% of frames instead of 40%). Everything else runs
-            # on the normalised file, which is also what gets archived.
-            roll_path, store_path, suffix = tmp.name, norm, ".mp4"
-        else:
-            roll_path, store_path = None, tmp.name
-        probe = cv2.VideoCapture(store_path)
+        # ANALYSE FIRST, then normalise for the archive. The rolling check reads
+        # the hand, which does not survive the downscale to 480p: on a far-view
+        # shot the grip crop loses three quarters of its pixels and hand21
+        # recovers a knuckle angle on 8% of frames instead of 40% — too sparse
+        # for the three-second window the roll rule needs, so rolling went
+        # undetected. Analysing the original also lets the body pass and the
+        # roll pass share one decode instead of two (13 s clip: 29.5 s -> 27.9 s
+        # end to end), while the archive stays the small H.264 copy the client
+        # asked for and every browser can play.
+        probe = cv2.VideoCapture(tmp.name)
         readable = probe.isOpened() and probe.read()[0]
         probe.release()
         if not readable:
@@ -156,12 +155,13 @@ async def upload_and_analyse(
             # request "succeeded" with an empty analysis and a junk session
             raise HTTPException(status_code=400,
                                 detail="that file could not be read as a video")
-        try:
-            events = pipeline.analyse_video(store_path, task_type,
-                                            roll_path=roll_path) if analyse else []
-        finally:
-            if roll_path and os.path.exists(roll_path):
-                os.unlink(roll_path)
+        events = pipeline.analyse_video(tmp.name, task_type) if analyse else []
+        norm = _normalise_upload(tmp.name)
+        if norm:
+            os.unlink(tmp.name)
+            store_path, suffix = norm, ".mp4"
+        else:
+            store_path = tmp.name
 
         # standalone upload becomes its own (ended) session record
         own_session = session is None

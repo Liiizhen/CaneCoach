@@ -118,12 +118,14 @@ the unit layers above isolate logic without I/O instead of mocking.
   (≤480p/30 fps H.264, ~15x smaller than phone originals) then runs the CV
   pipeline in the request. Very long clips can still hit the frontend's 300 s
   timeout; production would move this to a background worker with polling.
-- **The rolling check reads the original, not the normalised clip.** A far-view
-  grip crop loses three quarters of its pixels at 480p, and hand21 then recovers
-  a knuckle angle on 8% of frames instead of 40% — too sparse for the
-  three-second window the roll rule needs, so rolling went undetected rather
-  than reported. The scan therefore runs on the pre-normalisation copy, which
-  costs about 50% more analysis time (22 s → 33 s for a 13 s clip on CPU).
+- **Uploads are analysed before they are normalised.** The rolling check reads
+  the hand, which does not survive the downscale: a far-view grip crop loses
+  three quarters of its pixels at 480p and hand21 then recovers a knuckle angle
+  on 8% of frames instead of 40% — too sparse for the three-second window the
+  roll rule needs, so rolling went undetected rather than reported. Analysis
+  therefore runs on the original and normalisation happens afterwards, purely
+  for the archive; the stored copy is still the small H.264 file every browser
+  can play.
 - **"Reviewed" means viewed.** The supervisor-review badge flips on the first
   successful supervisor access (audit-derived), not on an explicit sign-off.
 - **Tokens in query strings** for `<video>`, thumbnails and the live WebSocket

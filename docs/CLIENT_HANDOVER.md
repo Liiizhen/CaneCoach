@@ -57,12 +57,11 @@ PostgreSQL (users, sessions, events, annotations)
 - Live path: browser streams 480p JPEG over WS with backpressure; backend
   returns keypoints + biomechanical angles + guidance events per frame; the
   frontend draws the skeleton overlay on canvas and speaks cues (TTS).
-- Upload path: multipart video → ffmpeg normalisation (≤480p/≤30 fps H.264:
-  phone uploads shrink ~15x and analyse faster, and every archive plays in
-  every browser) → synchronous analysis → timestamped events rendered on a
-  replay timeline. The wrist-rolling check is the exception: it reads the hand,
-  which does not survive the downscale, so that one scan runs on the original
-  before it is discarded.
+- Upload path: multipart video → synchronous analysis on the original →
+  ffmpeg normalisation for the archive (≤480p/≤30 fps H.264: phone uploads
+  shrink ~15x and every archive plays in every browser) → timestamped events
+  rendered on a replay timeline. Analysis comes first because the wrist-rolling
+  check reads the hand, which does not survive the downscale.
 
 ## 3. Key design decisions (what & why)
 
