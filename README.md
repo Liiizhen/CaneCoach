@@ -5,13 +5,15 @@ training. COMP9900 26T2, Project 31 — Team F15C-DONUT.
 
 A trainee practises long-cane technique in front of a standard webcam; the
 platform runs real-time computer vision (hand rolling, sweep width, hand
-position, out-of-step gait coordination) and speaks immediate corrective
-feedback. Sweep-speed cueing is implemented but disabled — see
-[Known limitations](#known-limitations). A supervisor can watch live sessions remotely, replay recordings
+position, sweep tempo, out-of-step gait coordination) and speaks immediate
+corrective feedback. Every threshold is editable in
+[`backend/app/cv/params.json`](backend/app/cv/params.json) without touching
+code — see [`docs/TUNING.md`](docs/TUNING.md). A supervisor can watch live sessions remotely, replay recordings
 with every cue on the timeline, and curate the AI's feedback.
 
 **Documentation:** [`docs/INSTALL.md`](docs/INSTALL.md) (installation manual —
 prerequisites, build, test walkthrough, troubleshooting) ·
+[`docs/TUNING.md`](docs/TUNING.md) (retuning the coaching thresholds) ·
 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) (plain-language,
 for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.md)
 (architecture, operations, design decisions) · [`docs/API.md`](docs/API.md)
@@ -56,14 +58,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (97 tests, no database, milliseconds to run):
+**1. Backend unit tests** (114 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 50 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 67 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
@@ -126,6 +128,13 @@ the unit layers above isolate logic without I/O instead of mocking.
 - **Out-of-step detection needs feet in frame.** The gait rule gates on ankle
   confidence and disables itself when feet leave the picture; sensitivity
   thresholds are provisional.
-- **Tempo feedback is disabled.** Sweep-speed cues are postponed behind a
-  feature flag pending a stride-synchronised redesign and a calibrated
-  speed-fault exemplar — no labelled example of a speed fault exists yet.
+- **Tempo cueing has no positive exemplar.** Sweep tempo is judged as the ratio
+  of the sweep period to the walking period, both by autocorrelation, and the
+  band is silent on all 23 labelled clips. But every trainee filmed so far
+  sweeps once per stride, so the band is calibrated only against the negative
+  class: it sits where the estimator's noise floor allows a cue, not where an
+  O&M specialist says a fault begins. A labelled too-fast or too-slow recording
+  is needed before the cue can be trusted to fire correctly.
+- **Tempo needs the feet in frame and six seconds of tracking.** No ankles, an
+  implausible stride period, or a gait the detector is not tracking cleanly all
+  suppress it, by design — the alternative is timing the sweep against noise.

@@ -2,7 +2,8 @@
 
 > Audience: our client and any engineer who operates or extends CaneCoach after
 > the capstone concludes. Companion pages: [`API.md`](API.md) (living API
-> contract), [`USER_GUIDE.md`](USER_GUIDE.md) (plain-language guide for
+> contract), [`INSTALL.md`](INSTALL.md) (installation manual),
+> [`TUNING.md`](TUNING.md) (retuning the thresholds), [`USER_GUIDE.md`](USER_GUIDE.md) (plain-language guide for
 > trainees and supervisors), repo `README.md` (quick start), `CONTRIBUTING.md`
 > (dev workflow).
 
@@ -17,9 +18,11 @@ timestamped annotations. Recording is used only for consented review.
 Coached skills, per the agreed scope:
 1. **Wrist rolling** (close-up hand view) — rolling is a fault to correct
 2. **Sweep width** (far view) — cane arc coverage relative to shoulder width
-3. **Sweep rhythm/speed** (far view) — *cueing currently disabled: postponed
-   behind a feature flag pending a stride-synchronised redesign; no labelled
-   speed-fault exemplar exists to calibrate against*
+3. **Sweep rhythm/speed** (far view) — judged as the ratio of the sweep period
+   to the walking period (one sweep per stride = 1.0), both measured by
+   autocorrelation. *The band is calibrated only against correctly-paced
+   footage: no labelled speed-fault exemplar exists, so it is set at the
+   estimator's noise floor rather than at a clinically meaningful boundary*
 4. **Out-of-step / cane–gait coordination** (far view) — the cane tip should
    tap opposite the stepping foot, per the client's written definition
 
@@ -113,7 +116,7 @@ PostgreSQL (users, sessions, events, annotations)
 
 | Item | Content |
 |---|---|
-| Documentation | This page, `API.md`, `README.md`, `CONTRIBUTING.md`, proposal & sprint reports |
+| Documentation | This page, `INSTALL.md`, `TUNING.md`, `API.md`, `USER_GUIDE.md`, `README.md`, `CONTRIBUTING.md`, proposal & sprint reports |
 | Code & models | GitHub repository (full history, PRs, CI) + Hugging Face model/dataset archive |
 | Handover meeting | Walkthrough of architecture, operations, and the retrain playbook; Q&A |
 | Topics to agree | Hosting/ownership transfer, data-consent handling for recorded sessions, future-work priorities (gait rule, generalization retrain, async analysis) |

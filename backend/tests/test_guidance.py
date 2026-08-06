@@ -12,7 +12,8 @@ import pytest
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.cv.guidance import CONFIG, EMA, Unwrap, Reversal, _Debounce, FarGuidance, NearGuidance
+from app.cv.guidance import (CONFIG, EMA, Unwrap, Reversal, _Debounce, FarGuidance,
+                             NearGuidance, acf_period)
 
 
 def triangle(lo, hi, half_period, dt=0.05, cycles=6, start=0.0):
@@ -125,27 +126,158 @@ class TestSweepWidth:
 
 
 class TestSweepSpeed:
-    """Tempo feedback is postponed entirely (decision 2026-08-06): the
-    synchronised judgement awaits a redesign and a calibrated exemplar, and
-    the absolute bands fired on brisk stationary practice. No speed cue may
-    fire under any condition until SPEED_FEEDBACK is turned back on."""
+    """Tempo is judged as the ratio of the sweep period to the walking period,
+    both estimated by autocorrelation (guidance.acf_period).
 
-    def test_fast_sweep_is_silent(self):
-        ev = run_far(triangle(-22, 22, half_period=0.4))
-        assert "speed" not in kinds(ev)
+    The band is calibrated only against correctly-paced footage — no labelled
+    too-fast or too-slow clip exists — so these tests pin the two things that
+    can be checked without one: that a trainee sweeping in time is never cued,
+    and that the estimator responds in the right direction and magnitude when
+    it is driven off tempo synthetically.
+    """
 
-    def test_slow_sweep_is_silent(self):
-        ev = run_far(triangle(-22, 22, half_period=2.0, cycles=3))
-        assert "speed" not in kinds(ev)
-
-    def test_reenabled_absolute_band_still_works(self):
+    @staticmethod
+    def walk(cane_T, step_T, dur=24.0, fps=30.0, cfg=None):
+        """A synthetic walker: sinusoidal sweep and gait with chosen periods."""
         import copy
-        cfg = copy.deepcopy(CONFIG); cfg["SPEED_FEEDBACK"] = True
-        g = FarGuidance(cfg)
+        g = FarGuidance(cfg or copy.deepcopy(CONFIG))
         ev = []
-        for t, x in triangle(-22, 22, half_period=0.4):
-            ev += g.update(t, body_angle=x)
-        assert "slow down" in cues(ev)
+        for i in range(int(dur * fps)):
+            t = i / fps
+            gait = (1.2 * np.sin(2 * np.pi * t / step_T), -0.3, 0.3,
+                    0.5 * np.sin(2 * np.pi * t / cane_T))
+            ev += g.update(t, body_angle=35 * np.sin(2 * np.pi * t / cane_T),
+                           grip_off=0.0, gait=gait)
+        return [e for e in ev if e["kind"] == "speed"]
+
+    def test_in_time_is_silent(self):
+        assert self.walk(1.5, 1.5) == []
+
+    def test_just_inside_the_band_is_silent(self):
+        assert self.walk(1.40, 1.5) == []            # ratio 0.93
+        assert self.walk(1.60, 1.5) == []            # ratio 1.07
+
+    def test_sweeping_too_fast_cues_slow_down(self):
+        ev = self.walk(1.15, 1.5)                     # ratio 0.77
+        assert ev and ev[0]["cue"] == "slow down"
+
+    def test_sweeping_too_slow_cues_faster(self):
+        ev = self.walk(1.9, 1.5)                      # ratio 1.27
+        assert ev and ev[0]["cue"] == "a bit faster"
+
+    def test_half_rate_sweep_is_caught(self):
+        """A 3 s sweep against a 1.5 s stride. The window must be at least twice
+        the longest period the rule claims to see, which is why SPEED_WIN is 6 s
+        and not 4 s — at 4 s this fault is silently missed."""
+        ev = self.walk(3.0, 1.5)
+        assert ev and ev[0]["cue"] == "a bit faster"
+
+    def test_no_gait_no_tempo_cue(self):
+        """Stationary practice has no walk to time against, so tempo stays silent
+        however fast the sweep is."""
+        ev = run_far(triangle(-22, 22, half_period=0.3, cycles=20))
+        assert "speed" not in kinds(ev)
+
+    def test_irregular_gait_is_gated_out(self):
+        """A step signal that is not periodic (fragmented ankle detection) must
+        not produce a tempo verdict — its period is whatever the autocorrelation
+        latched onto. This was the source of every false tempo cue in the
+        labelled set."""
+        rng = np.random.default_rng(0)
+        import copy
+        g = FarGuidance(copy.deepcopy(CONFIG))
+        ev = []
+        for i in range(int(24 * 30)):
+            t = i / 30
+            gait = (float(rng.normal(0, 1.2)), -0.3, 0.3, 0.5 * np.sin(2 * np.pi * t / 0.8))
+            ev += g.update(t, body_angle=35 * np.sin(2 * np.pi * t / 0.8),
+                           grip_off=0.0, gait=gait)
+        assert "speed" not in kinds(ev)
+
+    def test_disabling_the_flag_silences_tempo(self):
+        import copy
+        cfg = copy.deepcopy(CONFIG); cfg["SPEED_FEEDBACK"] = False
+        assert self.walk(1.15, 1.5, cfg=cfg) == []
+
+
+class TestAcfPeriod:
+    """The period estimator itself. It replaced turning-point timing because a
+    single missed reversal doubles that estimate; on the labelled clips the
+    turning-point ratio scattered over 0.69-1.48 where autocorrelation held 1.00."""
+
+    @staticmethod
+    def sample(period, dur=12.0, fps=30.0, noise=0.0, seed=0):
+        rng = np.random.default_rng(seed)
+        t = np.arange(0, dur, 1 / fps)
+        x = np.sin(2 * np.pi * t / period) + noise * rng.normal(size=len(t))
+        return list(t), list(x)
+
+    @pytest.mark.parametrize("period", [0.8, 1.2, 1.5, 2.0])
+    def test_recovers_a_clean_period(self, period):
+        t, x = self.sample(period)
+        est, peak = acf_period(t, x, 0.35, 4.0)
+        assert est == pytest.approx(period, rel=0.05)
+        assert peak > 0.8
+
+    def test_noise_lowers_the_peak_height(self):
+        _, clean = acf_period(*self.sample(1.5), 0.35, 4.0)
+        _, noisy = acf_period(*self.sample(1.5, noise=2.0), 0.35, 4.0)
+        assert noisy < clean
+
+    def test_flat_signal_has_no_period(self):
+        t = list(np.arange(0, 8, 1 / 30))
+        assert acf_period(t, [1.0] * len(t), 0.35, 4.0) == (None, None)
+
+    def test_too_few_samples_returns_none(self):
+        assert acf_period([0.0, 0.1], [0.0, 1.0], 0.35, 4.0) == (None, None)
+
+    def test_survives_a_detection_gap(self):
+        """Frames drop out; the estimator resamples onto a uniform grid rather
+        than treating the gap as signal."""
+        t, x = self.sample(1.5)
+        keep = [i for i in range(len(t)) if not (90 <= i < 120)]
+        est, _ = acf_period([t[i] for i in keep], [x[i] for i in keep], 0.35, 4.0)
+        assert est == pytest.approx(1.5, rel=0.08)
+
+
+class TestParamsFile:
+    """Thresholds are overridable from params.json so the client can retune
+    without touching code."""
+
+    def test_config_matches_the_shipped_params_file(self):
+        import json, os
+        path = os.path.join(os.path.dirname(__file__), "..", "app", "cv", "params.json")
+        with open(path) as fh:
+            data = json.load(fh)
+        for k, v in data.items():
+            if k.startswith("_"):
+                continue
+            assert k in CONFIG, f"params.json sets unknown key {k}"
+            assert CONFIG[k] == v, f"{k}: params.json says {v}, CONFIG has {CONFIG[k]}"
+
+    def test_overlay_ignores_unknown_and_comment_keys(self):
+        cfg = {"ANG_LO": 27.0}
+        import json, tempfile, os
+        from app.cv.guidance import _load_params
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+            json.dump({"_note": "hi", "ANG_LO": 30.0, "NOT_A_KEY": 1}, fh)
+            name = fh.name
+        os.environ["CANECOACH_PARAMS"] = name
+        try:
+            out = _load_params(dict(cfg))
+            assert out["ANG_LO"] == 30.0 and "NOT_A_KEY" not in out
+        finally:
+            del os.environ["CANECOACH_PARAMS"]
+            os.unlink(name)
+
+    def test_missing_file_keeps_defaults(self):
+        import os
+        from app.cv.guidance import _load_params
+        os.environ["CANECOACH_PARAMS"] = "/nonexistent/params.json"
+        try:
+            assert _load_params({"ANG_LO": 27.0})["ANG_LO"] == 27.0
+        finally:
+            del os.environ["CANECOACH_PARAMS"]
 
 
 class TestDrift:
@@ -320,9 +452,9 @@ class TestBandMargin:
 
 
 class TestStrideSynchronisedSpeed:
-    """Speed is judged against the walk when strides are available (the
-    client's written ideal: one tap per step; his good clips ratio 1.02-1.07).
-    The absolute clock bands apply only when standing still."""
+    """The superseded turning-point tempo path, kept behind SYNC_SPEED so the
+    old behaviour can still be reproduced when comparing estimators. The rule
+    that ships is the autocorrelation ratio (TestSweepSpeed)."""
 
     def _walk(self, sweep_half, stride_half, seconds=12.0, dt=0.02):
         g = FarGuidance()
@@ -337,16 +469,17 @@ class TestStrideSynchronisedSpeed:
             ev += g.update(t, body_angle=a, gait=gait)
         return ev
 
-    def test_walking_never_produces_speed_cues_while_postponed(self):
-        # Decision 2026-08-06: every client clip sits at tempo ratio ~1 and no
-        # speed-fault exemplar exists, so speed judgement while walking is
-        # postponed entirely — fast, slow or matched, the walk stays silent.
-        for sweep_half, stride_half in ((0.5, 0.5), (1.5, 0.5), (0.25, 0.75)):
-            ev = self._walk(sweep_half=sweep_half, stride_half=stride_half)
-            # before the first stride lands the system cannot know a walk has
-            # begun, so ignore that boot window; once strides exist, silence.
-            after = [e for e in ev if e["t"] > 2 * stride_half + 0.5]
-            assert "speed" not in kinds(after), (sweep_half, stride_half)
+    def test_matched_tempo_stays_silent(self):
+        # One sweep per stride is the client's written ideal, so a walk whose
+        # sweep and stride periods agree must never be cued.
+        ev = self._walk(sweep_half=0.75, stride_half=0.75, seconds=16.0)
+        assert "speed" not in kinds(ev)
+
+    def test_mismatched_tempo_is_cued_by_the_ratio_rule(self):
+        # The turning-point path (SYNC_SPEED) stays off; the cue below comes
+        # from the autocorrelation ratio rule, which is what ships.
+        ev = self._walk(sweep_half=1.5, stride_half=0.5, seconds=16.0)
+        assert "a bit faster" in cues(ev)
 
     def test_sync_rule_still_works_when_reenabled(self):
         # the postponed implementation stays testable behind its flags

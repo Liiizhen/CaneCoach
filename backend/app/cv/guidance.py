@@ -11,7 +11,15 @@ cue, debounced by a per-kind cooldown. Each cue carries a confidence.
 ALL thresholds live in CONFIG and are ILLUSTRATIVE placeholders — they need
 real O&M (Orientation & Mobility) calibration against graded user data.
 Defaults come from Nelson's analyze_angle.py working bands + shoulder-width geometry.
+
+CONFIG below carries the defaults and the reasoning behind each number. Values
+are then overridden from `params.json` next to this module (or the file named
+by CANECOACH_PARAMS), so the thresholds can be retuned against new footage
+without editing code. See docs/TUNING.md.
 """
+import json
+import os
+
 import numpy as np
 
 CONFIG = {
@@ -22,24 +30,54 @@ CONFIG = {
     "ANG_LO": 27.0,        # swing below => arc too narrow, feet exposed -> "wider"
     "ANG_HI": 60.0,        # swing above => arc too wide -> "narrower"
     "ANG_DB": 8.0,         # reversal deadband (deg) to ignore jitter
-    # Speed is judged against the WALK, not the clock, whenever strides are
-    # available: the client's written ideal is one tap per step, and on his own
-    # good-technique clips the sweep/stride period ratio sits at 1.02-1.07.
-    # A sweep half-cycle outside [SYNC_LO, SYNC_HI] x the recent median stride
-    # cues; the absolute bands below remain only as the standing-still fallback
-    # (stationary practice has no stride to compare against).
-    # Stride-synchronised speed judgement is POSTPONED (decision 2026-08-06):
-    # every clip the client supplied sits at a tempo ratio of ~1, so there is
-    # no exemplar to calibrate a band against, and the local ratio estimate has
-    # heavy-tailed noise from occasionally missed turning points. While strides
-    # are detected the speed rule therefore stays silent; the absolute clock
-    # bands below apply to stationary practice only.
-    # Speed/tempo feedback is disabled ENTIRELY for now (decision 2026-08-06):
-    # the stride-synchronised judgement needs a redesign and a calibrated
-    # exemplar, and the absolute clock bands kept firing on brisk stationary
-    # practice. Better no tempo advice than miscalibrated tempo advice.
-    "SPEED_FEEDBACK": False,
-    "SYNC_SPEED": False,   # enable after redesign (window-robust estimator)
+    # ---- FAR: sweep tempo, judged against the WALK rather than the clock.
+    # The client's written ideal is one sweep per stride, so the decision
+    # variable is the period ratio cane/step. Both periods come from the
+    # AUTOCORRELATION of their signals over SPEED_WIN seconds, not from
+    # turning-point timing: measured over the 22 ankle-visible clips the
+    # autocorrelation ratio sits at 1.00 (IQR 1.00-1.02) while the
+    # turning-point ratio scatters over 0.69-1.48 on the same clips, because a
+    # single missed or spurious reversal halves or doubles the estimate.
+    #
+    # SPEED_LO/HI are deliberately NOT +-5%: the autocorrelation period is
+    # quantised to one frame of lag, which at a 1.5 s period and 30 fps is
+    # +-2.2%, so a ratio of two such estimates carries about +-4.5% of pure
+    # quantisation noise. A +-5% band therefore measures the estimator, not the
+    # trainee: on the labelled clips it puts 18% of windows out of band
+    # (40% on one correctly-paced clip). +-10% leaves 0% out of band on every
+    # correctly-paced clip in both filming setups.
+    #
+    # HONEST LIMITATION: no clip in either setup shows a genuine tempo fault —
+    # every trainee filmed so far sweeps once per stride. The band below is
+    # therefore calibrated only against the NEGATIVE class. It is set where the
+    # noise floor allows a cue, not where an O&M specialist says a fault
+    # begins, and needs a labelled too-fast/too-slow exemplar before it can be
+    # trusted to fire correctly.
+    "SPEED_FEEDBACK": True,
+    "SPEED_LO": 0.90,      # cane period below this x stride period => sweeping too fast
+    "SPEED_HI": 1.10,      # above => sweeping too slow for the walk
+    "SPEED_WIN": 6.0,      # autocorrelation window (s). An autocorrelation can only
+                       # resolve periods up to about half its window, so 6 s is
+                       # what it takes to see a trainee sweeping at HALF the
+                       # walking rate (a 3 s sweep): at 4 s that fault is missed
+                       # entirely. The cost is latency — the first tempo cue
+                       # cannot arrive before ~6.4 s of continuous tracking.
+    "SPEED_EVAL": 0.5,     # re-estimate at most this often (s)
+    "SPEED_RUN": 3,        # consecutive out-of-band estimates before cueing
+    # Gates. Without them the ratio is computed from a step signal that is not
+    # a walk at all: a fragmented step signal or an implausible period produced
+    # every one of the ratio outliers in the labelled set.
+    "SPEED_T_MIN": 0.7,    # stride periods outside [MIN, MAX] are not walking
+    "SPEED_T_MAX": 2.5,
+    "SPEED_REG": 0.35,     # first ACF peak height required of BOTH signals; below
+                           # => not periodic enough to time (fragmented ankles, or a
+                           # sweep whose period the autocorrelation cannot resolve).
+                           # Correctly-paced clips measure 0.41-0.69.
+    "SPEED_PMIN": 0.35,    # period search range for the autocorrelation (s)
+    "SPEED_PMAX": 4.0,
+    # Legacy turning-point tempo path, superseded by the ratio rule above and
+    # kept only so the old behaviour can be reproduced when comparing.
+    "SYNC_SPEED": False,
     "SYNC_LO": 0.40,
     "SYNC_HI": 2.50,
     "SYNC_WIN": 5.0,       # strides older than this no longer represent the walk
@@ -98,6 +136,77 @@ CONFIG = {
     # ---- debounce ----
     "COOLDOWN": 2.0,
 }
+
+
+def _load_params(cfg):
+    """Overlay params.json (or $CANECOACH_PARAMS) onto the built-in defaults.
+
+    Unknown keys and the documentation keys (leading underscore) are ignored, so
+    the file can carry notes without breaking the load. A missing or unreadable
+    file leaves the defaults in place — the system must still start.
+    """
+    path = os.environ.get("CANECOACH_PARAMS") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "params.json")
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return cfg
+    for k, v in data.items():
+        if k.startswith("_"):
+            continue
+        if k in cfg and isinstance(v, (int, float, bool)):
+            cfg[k] = type(cfg[k])(v) if not isinstance(cfg[k], bool) else bool(v)
+    return cfg
+
+
+CONFIG = _load_params(CONFIG)
+
+
+def acf_period(times, values, pmin, pmax):
+    """Dominant period of a sampled signal by autocorrelation.
+
+    Returns (period_seconds, first_peak_height) or (None, None). The peak
+    height doubles as a periodicity score: a walk that the ankle detector is
+    tracking cleanly peaks around 0.4-0.6, a fragmented one near zero.
+
+    Turning-point timing is the obvious alternative and is what the width rule
+    uses, but it is the wrong tool for a period: one missed reversal merges two
+    half-cycles and doubles the estimate. Autocorrelation weighs the whole
+    window, so a single bad frame moves it hardly at all.
+    """
+    if len(times) < 16:
+        return None, None
+    t = np.asarray(times, dtype=float)
+    x = np.asarray(values, dtype=float)
+    ok = np.isfinite(x)
+    if ok.sum() < 16:
+        return None, None
+    # resample onto a uniform grid: the frame clock jitters, and gaps would
+    # otherwise be read as signal
+    dt = float(np.median(np.diff(t)))
+    if not np.isfinite(dt) or dt <= 0:
+        return None, None
+    grid = np.arange(t[0], t[-1], dt)
+    if len(grid) < 16:
+        return None, None
+    xi = np.interp(grid, t[ok], x[ok])
+    xi = xi - xi.mean()
+    sd = xi.std()
+    if sd < 1e-6:
+        return None, None                     # a flat signal has no period
+    ac = np.correlate(xi, xi, "full")[len(xi) - 1:]
+    ac = ac / ac[0]
+    lo, hi = int(pmin / dt), min(int(pmax / dt), len(ac) - 1)
+    if hi - lo < 3:
+        return None, None
+    seg = ac[lo:hi]
+    rise = np.where(np.diff(seg) > 0)[0]      # first local maximum after a rise
+    if len(rise) == 0:
+        return None, None
+    start = rise[0]
+    peak = start + int(np.argmax(seg[start:]))
+    return (lo + peak) * dt, float(seg[peak])
 
 
 class EMA:
@@ -184,6 +293,10 @@ class FarGuidance:
         self.step_hits = []    # recent step events: True = tip on stepping-foot side
         self.strides = []      # recent (t, duration) of qualifying strides -> walk tempo
         self.sweep_durs = []   # recent (t, duration) of sweep half-cycles -> sweep tempo
+        self.abuf = []         # (t, smoothed cane angle) for the tempo autocorrelation
+        self.sbuf = []         # (t, step signal) likewise
+        self.speed_run = 0     # consecutive out-of-band tempo estimates (signed)
+        self.speed_next = -1e9  # next time the tempo estimate may be recomputed
 
     def _update_gait(self, t, gait, conf, out):
         """Out-of-step: at each step event compare the stepping foot's lateral
@@ -192,6 +305,7 @@ class FarGuidance:
         if gait is None:
             return
         self._gait = gait
+        self.sbuf.append((t, gait[0]))
         ev = self.step.update(t, gait[0])
         if not ev:
             return
@@ -221,6 +335,56 @@ class FarGuidance:
                 out.append(e)
                 self.step_hits = []
 
+    def _update_tempo(self, t, conf, out):
+        """Sweep tempo against walking tempo, both by autocorrelation.
+
+        Silent unless the gait is actually being tracked: no ankles, no walk,
+        an implausible stride period or a step signal that is not periodic all
+        mean there is nothing to time the sweep against.
+        """
+        c = self.c
+        if not c.get("SPEED_FEEDBACK") or t < self.speed_next:
+            return
+        win = c["SPEED_WIN"]
+        self.abuf = [(ts, v) for (ts, v) in self.abuf if t - ts <= win]
+        self.sbuf = [(ts, v) for (ts, v) in self.sbuf if t - ts <= win]
+        if not self.abuf or not self.sbuf:
+            return
+        if self.abuf[0][0] > t - win * 0.9 or self.sbuf[0][0] > t - win * 0.9:
+            return                              # window not filled yet
+        self.speed_next = t + c["SPEED_EVAL"]
+        pmin, pmax = c["SPEED_PMIN"], c["SPEED_PMAX"]
+        step_T, reg = acf_period([ts for ts, _ in self.sbuf],
+                                 [v for _, v in self.sbuf], pmin, pmax)
+        if step_T is None or reg is None:
+            return
+        if not (c["SPEED_T_MIN"] <= step_T <= c["SPEED_T_MAX"]) or reg < c["SPEED_REG"]:
+            self.speed_run = 0                  # not a walk we can time against
+            return
+        cane_T, creg = acf_period([ts for ts, _ in self.abuf],
+                                  [v for _, v in self.abuf], pmin, pmax)
+        if cane_T is None or creg is None:
+            return
+        if creg < c["SPEED_REG"]:
+            # The sweep itself is not cleanly periodic in this window, so its
+            # period is whichever harmonic the autocorrelation happened to
+            # latch onto. Gating only the gait let exactly this through: on one
+            # clip the estimate alternated between a period and its double,
+            # producing ratios of 0.46 and 1.93 on a trainee sweeping in time.
+            self.speed_run = 0
+            return
+        ratio = cane_T / step_T
+        if ratio < c["SPEED_LO"]:
+            self.speed_run = self.speed_run + 1 if self.speed_run >= 0 else 1
+            if self.speed_run >= c["SPEED_RUN"]:
+                out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
+        elif ratio > c["SPEED_HI"]:
+            self.speed_run = self.speed_run - 1 if self.speed_run <= 0 else -1
+            if self.speed_run <= -c["SPEED_RUN"]:
+                out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
+        else:
+            self.speed_run = 0
+
     def update(self, t, body_angle=None, grip_off=None, conf=1.0, gait=None):
         c = self.c; out = []
         self._update_gait(t, gait, conf, out)
@@ -237,7 +401,10 @@ class FarGuidance:
                         out.append(self.db.fire(t, "hand", "move your hand to the midline", med, conf))
         if body_angle is None or np.isnan(body_angle):
             return [e for e in out if e]
-        hc = self.sweep.update(t, self.ang(body_angle))
+        ang = self.ang(body_angle)
+        self.abuf.append((t, ang))
+        self._update_tempo(t, conf, out)
+        hc = self.sweep.update(t, ang)
         if hc and hc["dur"] >= c["T_MIN"]:          # sub-T_MIN reversals = detector jitter
             amp = hc["amp"]; dur = hc["dur"]
             lo, hi = 1 - c["BAND_MARGIN"], 1 + c["BAND_MARGIN"]
@@ -253,33 +420,19 @@ class FarGuidance:
                     out.append(self.db.fire(t, "width", "narrower arc", amp, conf))
             else:
                 self.width_run = 0
-            if not c.get("SPEED_FEEDBACK"):
-                pass                        # tempo coaching postponed entirely
+            # Tempo is judged per frame in _update_tempo against the walk. The
+            # turning-point path below is the superseded estimator, kept behind
+            # SYNC_SPEED only so the old behaviour can be reproduced.
             self.sweep_durs.append((t, dur))
             self.sweep_durs = [(ts, d) for (ts, d) in self.sweep_durs if t - ts <= c["SYNC_WIN"]]
             strides = [d for (ts, d) in self.strides if t - ts <= c["SYNC_WIN"]]
             sweeps = [d for (ts, d) in self.sweep_durs]
-            if not c.get("SPEED_FEEDBACK"):
-                pass                        # no tempo cues of any kind
-            elif strides:
-                # walking: tempo-synchronised judgement is postponed (see
-                # SYNC_SPEED above) — better silent than miscalibrated.
-                if c.get("SYNC_SPEED") and len(strides) >= 3 and len(sweeps) >= 3:
-                    ratio = float(np.median(sweeps)) / float(np.median(strides))
-                    if ratio < c["SYNC_LO"]:
-                        out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
-                    elif ratio > c["SYNC_HI"]:
-                        out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
-            elif not strides:
-                # genuinely stationary practice: the clock bands still apply.
-                # (Any detected stride suppresses them instead — during walk
-                # warm-up the tempo comparison simply isn't ready yet, and the
-                # absolute bands were exactly the source of the old false
-                # "slow down" on brisk-but-in-step walkers.)
-                if dur < c["T_FAST"] * lo:
-                    out.append(self.db.fire(t, "speed", "slow down", dur, conf))
-                elif dur > c["T_SLOW"] * hi:
-                    out.append(self.db.fire(t, "speed", "a bit faster", dur, conf))
+            if c.get("SYNC_SPEED") and len(strides) >= 3 and len(sweeps) >= 3:
+                ratio = float(np.median(sweeps)) / float(np.median(strides))
+                if ratio < c["SYNC_LO"]:
+                    out.append(self.db.fire(t, "speed", "slow down", ratio, conf))
+                elif ratio > c["SYNC_HI"]:
+                    out.append(self.db.fire(t, "speed", "a bit faster", ratio, conf))
             # drift: turning-point angles should straddle 0 (arc centred on torso)
             self.peaks.append(hc["peak"]); self.peaks = self.peaks[-6:]
             if len(self.peaks) >= 4:

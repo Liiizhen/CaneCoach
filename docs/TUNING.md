@@ -1,0 +1,166 @@
+# Tuning the coaching thresholds
+
+Every number the coaching rules test against lives in
+[`backend/app/cv/params.json`](../backend/app/cv/params.json). Edit that file
+and restart the backend — no code change, no rebuild of the models.
+
+```bash
+# retune in place
+vi backend/app/cv/params.json
+docker compose restart backend
+
+# or keep a per-site file outside the source tree
+CANECOACH_PARAMS=/etc/canecoach/params.json docker compose up
+```
+
+Any key you omit falls back to the built-in default in
+`backend/app/cv/guidance.py`, which also carries the reasoning behind each
+number in comments. Unknown keys and keys beginning with `_` are ignored, so
+the file can hold notes. A missing or malformed file leaves the defaults in
+place rather than stopping the system.
+
+**Before changing anything, read §5.** Most of these numbers were calibrated
+against a small labelled set, and some of them are separating classes that
+barely separate.
+
+---
+
+## 1. Sweep width
+
+The arc's angular swing per half-sweep, measured on the cane itself, so it does
+not change with the trainee's distance from the camera.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ANG_LO` | 27.0 | Swing below this (deg) → "sweep a little wider" |
+| `ANG_HI` | 60.0 | Swing above this → "narrower arc" |
+| `ANG_DB` | 8.0 | Deadband for detecting a turning point; raise if jitter creates phantom sweeps |
+| `BAND_MARGIN` | 0.05 | A cue must clear its band by this fraction. Stops coin-flip coaching on values sitting exactly on a threshold |
+
+Calibration: the client's labelled clips measure 32–52° when correct, 19–23°
+when labelled too narrow, 68–83° when labelled too wide.
+
+**Raise `ANG_LO`** to coach a wider arc more aggressively; **lower `ANG_HI`**
+to be stricter about over-sweeping.
+
+## 2. Arc centring and hand position
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DRIFT_DEG` | 12.0 | Mean turning-point angle beyond this (deg) → "arc off-centre" |
+| `HAND_MED` | 0.43 | Rolling-median grip offset from the body midline (in shoulder-widths) above which the hand is cued |
+| `HAND_MED_WIN` | 4.0 | Window (s) for that median. Hand position is a posture, so it is judged over seconds, not frames |
+| `HAND_OFF` | 0.45 | Instantaneous offset threshold, retained for reference |
+
+Calibration: correct technique measures ±8° of drift, the asymmetric-arc clips
+±17–21°. Grip offset is ~0.01 when correct and 0.46 on the labelled fault; a
+correct clip filmed with a wide reach touches 0.41, which is why the median
+window exists.
+
+## 3. Cane–gait coordination (out of step)
+
+The client's definition: the cane tip should be on the side of the **rear**
+foot, opposite the foot stepping forward.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `STEP_DB` | 0.20 | Deadband on the step signal (ankle Δy in hip-widths) |
+| `STEP_AMP` | 0.40 | A half-cycle smaller than this is keypoint jitter, not a stride |
+| `STEP_TMIN` | 0.2 | A half-cycle shorter than this (s) is not a stride |
+| `STEP_MERGE` | 0.35 | Two step events closer than this (s) are one physical step |
+| `STEP_SIG` | 0.10 | Mid-swing the tip has no meaningful side; skip events below this |
+| `STEP_BAD` | 4 | How many of the last four strides must be on the cane's side before cueing |
+
+**Lower `STEP_BAD` to 3** to react faster, at the cost of letting a single
+mis-detected stride convict a correctly alternating walk.
+
+## 4. Sweep tempo
+
+Judged as a **ratio**: the cane's period divided by the walking period, both
+measured by autocorrelation over `SPEED_WIN` seconds. A ratio of 1.0 means one
+sweep per stride, which is the client's stated ideal.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `SPEED_FEEDBACK` | true | Master switch for all tempo cueing |
+| `SPEED_LO` | 0.90 | Ratio below this → sweeping faster than the walk → "slow down" |
+| `SPEED_HI` | 1.10 | Ratio above this → "a bit faster" |
+| `SPEED_WIN` | 6.0 | Autocorrelation window (s) |
+| `SPEED_EVAL` | 0.5 | Re-estimate at most this often (s) |
+| `SPEED_RUN` | 3 | Consecutive out-of-band estimates before a cue |
+| `SPEED_REG` | 0.35 | Periodicity required of **both** signals before any verdict |
+| `SPEED_T_MIN` / `SPEED_T_MAX` | 0.7 / 2.5 | Stride periods outside this range are not walking |
+| `SPEED_PMIN` / `SPEED_PMAX` | 0.35 / 4.0 | Period search range for the autocorrelation |
+
+Three things worth knowing before touching these:
+
+- **Do not narrow the band to ±5%.** The autocorrelation period is quantised to
+  one frame of lag — about ±2.2% at a 1.5 s period and 30 fps — so a ratio of
+  two such estimates carries roughly ±4.5% of pure quantisation noise. A ±5%
+  band measures the estimator, not the trainee: on the labelled clips it puts
+  18% of windows out of band, and 40% on one correctly-paced clip. At ±10% no
+  correctly-paced clip in either filming setup produces a single cue.
+- **`SPEED_WIN` bounds what can be detected.** An autocorrelation resolves
+  periods up to roughly half its window, so 6 s is what it takes to see a
+  trainee sweeping at half the walking rate. It also sets the latency: the
+  first tempo cue cannot arrive before about 6.4 s of continuous tracking.
+- **`SPEED_REG` is the false-alarm control.** Every false tempo cue observed
+  during development came from a window where the gait or the sweep was not
+  cleanly periodic and the autocorrelation locked onto a harmonic — giving
+  ratios of 0.46 and 1.93 on a trainee who was sweeping in time. Correctly
+  tracked clips score 0.41–0.69, so 0.35 leaves a small margin. Lowering it
+  will bring those false cues back.
+
+`SYNC_SPEED`, `SYNC_LO`, `SYNC_HI`, `T_FAST`, `T_SLOW` belong to the earlier
+turning-point tempo estimator. It is off by default and kept only so the two
+approaches can be compared.
+
+## 5. Wrist rolling (close-up view)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `R_BAD` | 45.0 | Roll amplitude (deg) above which rolling is cued |
+| `ROLL_DB` | 12.0 | Deadband for roll cycle detection |
+| `ROLL_JUMP` | 90.0 | A per-frame jump larger than this is a palm-normal sign flip, not motion |
+| `GAP_RESET` | 0.3 | A detection gap longer than this (s) resets the rhythm tracker |
+| `RHYTHM_CV` | 0.35 | Period variability above which "keep a steady rhythm" is cued |
+
+The offline rolling detector uses a separate threshold in `pipeline.py`
+(`ROLL_STD`, 100° of knuckle-angle spread over a 3 s window). True rolling
+measures 104–142° across both filming setups; steady sweeping measures 15–93°.
+
+## 6. General
+
+| Key | Default | Meaning |
+|---|---|---|
+| `COOLDOWN` | 2.0 | Minimum gap (s) between two cues of the same kind |
+| `T_MIN` | 0.25 | Half-sweeps shorter than this are detector jitter |
+
+---
+
+## 7. What these numbers are and are not
+
+They are calibrated against **a small labelled set**: 13 clips from the client
+and 9 filmed by the team, covering two locations, two cameras and three
+subjects. They reproduce every label in that set and stay silent on correct
+technique. They have **not** been validated against a wider population, and no
+O&M specialist has signed off on the values themselves.
+
+Two specific limits to keep in view when retuning:
+
+- **The narrow/normal boundary is not real yet.** Classifying each side of the
+  arc separately, the normal-versus-wide boundary has a comfortable 7–8° of
+  separation, but narrow-versus-normal has only 0.5–1.5° — smaller than the
+  frame-to-frame noise. Coaching "sweep wider" is therefore reliable only for
+  clearly narrow arcs.
+- **The tempo band has no positive exemplar.** Every trainee filmed so far
+  sweeps once per stride, so `SPEED_LO`/`SPEED_HI` are set where the noise
+  floor allows a cue, not where a specialist says a fault begins. A labelled
+  too-fast and too-slow recording is the single most useful piece of data
+  anyone could add to this project.
+
+The recommended way to retune is to record footage that an O&M specialist has
+graded, run it through the offline replay in `demo3/kpcache/replay.py` (which
+reproduces the live rules exactly from cached keypoints, so a full sweep of
+threshold values takes seconds), and move the bands until the cues match the
+grading.
