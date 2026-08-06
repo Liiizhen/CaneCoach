@@ -26,7 +26,7 @@ for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.
 | Frontend | React 18 + Vite, react-router (role-split: trainee / supervisor) |
 | Backend  | FastAPI, layered (controllers / services / repositories)    |
 | Database | PostgreSQL                                                  |
-| CV       | Distilled 14-kpt YOLO11n-pose (ONNX Runtime, CPU) + MediaPipe Hands + rule-based guidance |
+| CV       | Distilled 14-kpt YOLO11n-pose + distilled 21-kpt hand21 (ONNX Runtime, CPU), MediaPipe Hands as fallback, rule-based guidance |
 | Infra    | Docker Compose, GitHub Actions CI                           |
 
 Architecture follows the proposal: backend layers (Fig 7), frontend portals
@@ -58,14 +58,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (123 tests, no database, milliseconds to run):
+**1. Backend unit tests** (126 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 76 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 79 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
@@ -132,6 +132,14 @@ the unit layers above isolate logic without I/O instead of mocking.
   (browsers cannot attach headers there); tokens may appear in server logs.
 - **In-memory logout blocklist.** Revoked JWTs are forgotten on backend
   restart; fine for a single-instance demo, not for production.
+- **Live hand-roll coaching needs the whole body in shot.** The hand landmarks
+  come from hand21 run on a crop placed by the pose model's grip keypoint, so a
+  close-up of the hand alone gives it nothing to aim at. Detection also scales
+  hard with capture resolution — measured 0% at 480 px wide, 29% at 960 and 45%
+  at 1280 on the same clip — which is why the hand view captures at 1280 while
+  the sweep view stays at 480. `HAND21_LIVE=0` falls back to MediaPipe Hands,
+  which is the better choice for a genuine close-up but detected 1% of frames
+  on far-view footage where hand21 reaches 45%.
 - **Out-of-step and tempo need feet in frame and an intact stream.** Both gate
   on ankle confidence and on how much of their window actually arrived: a
   correlation over a window that is mostly dropped frames describes the

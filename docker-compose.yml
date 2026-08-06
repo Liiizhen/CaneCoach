@@ -24,6 +24,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-at-least-32-bytes}   # override in the shell/.env for anything but local dev
       STUDENT_ONNX: /app/app/cv/models/student14_320.onnx   # 14-kpt (adds L/R ankles for gait); 320 FP32, 13ms CPU, mAP50-95 0.984
       STUDENT_SIZE: "320"
+      HAND21_LIVE: "${HAND21_LIVE:-1}"   # 1 = live hand roll via hand21 on a pose-located grip crop
+                                         # (default); 0 falls back to MediaPipe Hands
     ports:
       - "5000:5000"
     volumes:

@@ -13,7 +13,7 @@ import pytest
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from app.cv.pipeline import _geometry, _step_signals
+from app.cv.pipeline import _geometry, _step_signals, _decode
 
 
 def make_kp():
@@ -127,3 +127,32 @@ class TestPivotLock:
         a_auto, _ = _geometry(kp)
         a_left, _ = _geometry(kp, kp[4, :2])              # force the far wrist
         assert a_auto != a_left
+
+
+class TestDecodeGate:
+    """_decode's detection gate is overridable per model.
+
+    A hand inside a far-view grip crop is a much smaller, blurrier target than a
+    whole person, so hand21 runs at a lower bar than the pose student: measured
+    on the rolling test clip, 0.25 decoded 41% of frames and 0.10 decoded 49%
+    with an identical roll signal (std 96 either way).
+    """
+
+    @staticmethod
+    def _out(conf, nk=2):
+        o = np.zeros((1, 5 + 3 * nk, 1), np.float32)
+        o[0, 4, 0] = conf
+        return o
+
+    def test_default_gate_rejects_below_conf(self):
+        from app.cv.pipeline import CONF
+        assert _decode(self._out(CONF - 0.01), 1.0, 0, 0, nk=2) is None
+
+    def test_override_accepts_what_the_default_would_reject(self):
+        from app.cv.pipeline import CONF
+        low = self._out(CONF - 0.05)
+        assert _decode(low, 1.0, 0, 0, nk=2) is None
+        assert _decode(low, 1.0, 0, 0, nk=2, conf=0.01) is not None
+
+    def test_override_still_rejects_below_itself(self):
+        assert _decode(self._out(0.02), 1.0, 0, 0, nk=2, conf=0.10) is None
