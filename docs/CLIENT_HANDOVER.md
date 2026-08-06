@@ -46,7 +46,8 @@ FastAPI backend — controllers / services / repositories
   │        │
   │        ├── CV pipeline (ONNX Runtime CPU; no torch in image)
   │        │     ├─ far view: student14 pose model (person + cane, 14 kpts)
-  │        │     ├─ close-up: MediaPipe Hands / RTMPose hand cascade
+  │        │     ├─ hand roll: hand21 on a pose-located grip crop
+  │        │     │             (MediaPipe Hands as the close-up fallback)
   │        │     └─ rules layer → spoken-cue events (FarGuidance/NearGuidance)
   │        └── media store (archived session videos + thumbnails)
   ▼

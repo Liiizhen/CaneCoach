@@ -493,7 +493,15 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
             if task == "sweep":            # inference blocks: off the event loop
                 out = await run_in_threadpool(pipeline.sweep_live_frame, frame, t, guide)
             else:
-                out = await run_in_threadpool(pipeline.hand_live_frame, frame, t, hand, guide, hand_target)
+                # Live hand roll runs hand21 on a pose-located grip crop by
+                # default; HAND21_LIVE=0 falls back to MediaPipe Hands. hand21
+                # needs the BODY in shot, because the crop is placed from the
+                # student pose's grip keypoint — a close-up of the hand alone
+                # gives it nothing to aim at, which is what MediaPipe is for.
+                fn = (pipeline.hand_live_frame
+                      if os.environ.get("HAND21_LIVE") == "0"
+                      else pipeline.hand21_live_frame)
+                out = await run_in_threadpool(fn, frame, t, hand, guide, hand_target)
             for e in out.get("events") or []:
                 fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
                               "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})

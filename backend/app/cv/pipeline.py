@@ -97,18 +97,21 @@ def _letterbox(frame, size=None):
     return blob.transpose(2, 0, 1)[None], scale, dx, dy
 
 
-def _decode(out, scale, dx, dy, nk=None):
+def _decode(out, scale, dx, dy, nk=None, conf=None):
     """ONNX (1, 5+3*nk, nA) -> best-conf nk kpts in original-frame pixels, or None.
 
     nk defaults to whatever the model output carries ((C-5)//3), so the student
     can swap between 12- and 14-kpt exports via STUDENT_ONNX without code changes.
+    conf overrides the detection gate: a hand in a grip crop is a far smaller
+    target than a person and needs a lower bar than CONF.
     """
     o = out[0]
     if nk is None:
         nk = (o.shape[0] - 5) // 3
-    conf = o[4]
-    best = int(conf.argmax())
-    if conf[best] < CONF:
+    gate = CONF if conf is None else conf
+    confs = o[4]
+    best = int(confs.argmax())
+    if confs[best] < gate:
         return None
     kp = np.empty((nk, 3), np.float32)
     for k in range(nk):
@@ -598,6 +601,68 @@ def sweep_live_frame(frame, t: float, guide) -> dict:
                   for x, y, c in kp]
     return {"task": "sweep", "t": round(t, 2), "kpts": out_kp,
             "angle": None if np.isnan(body_angle) else round(body_angle, 1),
+            "events": events}
+
+
+HAND_LIVE_VIS = 0.3     # mean hand21 keypoint confidence below this = no hand
+# hand21's own detector gate, separate from the pose student's CONF. A hand in a
+# far-view grip crop is a much smaller, blurrier target than a whole person, and
+# 0.25 was rejecting frames that hold a perfectly usable hand: on the test
+# rolling clip it decoded 41% of frames against 49% at 0.10, and the roll signal
+# was IDENTICAL either way (std 96 both) — the extra frames are real hands, not
+# noise. Going further to 0.05 reaches 60% but the signal starts to degrade
+# (rolling 96 -> 95 while correct technique rises 53 -> 57), so 0.10 is the end
+# of the free lunch.
+HAND21_CONF = 0.10
+
+
+def hand21_live_frame(frame, t: float, hand, guide, target=None) -> dict:
+    """Live hand roll from hand21 on a pose-located grip crop (the default).
+
+    hand21 is a CROP-level model. An earlier attempt ran it on the whole
+    letterboxed frame and detected nothing on a webcam; the offline rolling
+    analysis has always cropped to the grip first, so this variant does the
+    same — the student pose locates the grip, the crop goes to hand21, and the
+    landmarks are mapped back to frame coordinates for the overlay.
+
+    `hand`/`target` are accepted so the controller can swap implementations
+    without changing its call; neither is used (hand21 is a stateless
+    singleton).
+    """
+    H, W = frame.shape[:2]
+    sess = _get_student()
+    blob, scale, dx, dy = _letterbox(frame)
+    kp = _decode(sess.run(None, {sess.get_inputs()[0].name: blob})[0], scale, dx, dy)
+    roll2d = np.nan
+    lm = None
+    if kp is not None and kp[6, 2] >= VIS:
+        grip = kp[6, :2]
+        edgew = (np.linalg.norm(kp[11, :2] - kp[10, :2])
+                 if kp[10, 2] >= VIS and kp[11, 2] >= VIS else 300.0)
+        side = int(np.clip(1.5 * edgew, 180, min(W, H)))
+        x0 = max(int(grip[0] - side / 2), 0)
+        y0 = max(int(grip[1] - side / 2), 0)
+        crop = frame[y0:min(y0 + side, H), x0:min(x0 + side, W)]
+        if crop.size:
+            h, w = crop.shape[:2]
+            cs = min(HSIZE / w, HSIZE / h)
+            nw, nh = round(w * cs), round(h * cs)
+            canvas = np.full((HSIZE, HSIZE, 3), 114, np.uint8)
+            canvas[:nh, :nw] = cv2.resize(crop, (nw, nh))
+            cblob = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+            hs = _get_hand21()
+            out = hs.run(None, {hs.get_inputs()[0].name: cblob.transpose(2, 0, 1)[None]})[0]
+            hk = _decode(out, cs, 0, 0, nk=21, conf=HAND21_CONF)
+            if hk is not None and float(np.mean(hk[:, 2])) >= HAND_LIVE_VIS:
+                # crop coords -> frame coords -> normalised, so the overlay and
+                # the roll gauge keep the shape the frontend already draws
+                lm = [[round(float(x + x0) / W, 4), round(float(y + y0) / H, 4)]
+                      for x, y, _ in hk]
+                v = hk[17, :2] - hk[5, :2]
+                roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
+    events = guide.update(t, roll2d=roll2d)
+    return {"task": "hand", "t": round(t, 2), "lm": lm,
+            "roll": None if np.isnan(roll2d) else round(roll2d, 1),
             "events": events}
 
 
