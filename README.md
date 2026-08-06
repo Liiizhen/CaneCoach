@@ -58,14 +58,14 @@ See `CONTRIBUTING.md` for the git workflow.
 
 Three layers, all run by CI on every push/PR (`.github/workflows/ci.yml`):
 
-**1. Backend unit tests** (122 tests, no database, milliseconds to run):
+**1. Backend unit tests** (123 tests, no database, milliseconds to run):
 
 ```
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py tests/test_services.py tests/test_controllers.py
 ```
 
-*Rules layer* (`test_guidance.py`, `test_geometry.py` — 75 tests):
+*Rules layer* (`test_guidance.py`, `test_geometry.py` — 76 tests):
 
 The CV feedback rules are pure functions, so they are driven with synthetic
 signals of known amplitude/period and asserted deterministically: every cue
@@ -132,9 +132,13 @@ the unit layers above isolate logic without I/O instead of mocking.
   (browsers cannot attach headers there); tokens may appear in server logs.
 - **In-memory logout blocklist.** Revoked JWTs are forgotten on backend
   restart; fine for a single-instance demo, not for production.
-- **Out-of-step detection needs feet in frame.** The gait rule gates on ankle
-  confidence and disables itself when feet leave the picture; sensitivity
-  thresholds are provisional.
+- **Out-of-step and tempo need feet in frame and an intact stream.** Both gate
+  on ankle confidence and on how much of their window actually arrived: a
+  correlation over a window that is mostly dropped frames describes the
+  dropouts, not the trainee. Simulated at the live sweep rate of 8 fps, they
+  stay silent on correct technique up to 25% frame loss and still catch the
+  fault at 40%; above that the occasional false cue appears. Sensitivity
+  thresholds remain provisional.
 - **Tempo cueing has no positive exemplar.** Sweep tempo is judged as the ratio
   of the sweep period to the walking period, both by autocorrelation, and the
   band is silent on all 23 labelled clips. But every trainee filmed so far

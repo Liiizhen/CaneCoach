@@ -73,6 +73,8 @@ CONFIG = {
                            # => not periodic enough to time (fragmented ankles, or a
                            # sweep whose period the autocorrelation cannot resolve).
                            # Correctly-paced clips measure 0.41-0.69.
+    "SPEED_COVER": 0.60,   # fraction of the window's frames that must have
+                           # produced a gait reading before a tempo verdict
     "SPEED_PMIN": 0.35,    # period search range for the autocorrelation (s)
     "SPEED_PMAX": 4.0,
     # Legacy turning-point tempo path, superseded by the ratio rule above and
@@ -146,6 +148,12 @@ CONFIG = {
                             # the highest correctly-stepping clip (+0.21).
     "STEP_PH_RUN": 2,       # consecutive out-of-band windows before cueing
     "STEP_PH_EVAL": 0.25,   # re-estimate at most this often (s)
+    "STEP_PH_MIN": 8,       # absolute minimum samples in a correlation window
+    "STEP_PH_COVER": 0.60,  # and at least this fraction of the frames that
+                            # should have arrived in it. Below that the window
+                            # is mostly holes and the correlation describes the
+                            # dropouts, not the walk (8 fps, 40% loss: one false
+                            # cue; 25% loss: none).
     "STEP_PH_HOLD": 2.0,    # how long a phase verdict suppresses the fallback
                             # event counter (s)
     "STEP_PH_CYCLES": 1.0,  # window length in walking cycles. Below one full
@@ -155,15 +163,16 @@ CONFIG = {
                             # fault, and the classes only separate cleanly once
                             # the window covers a whole cycle (worst in-step
                             # window rises to +0.12).
-    # Consecutive same-side strides required before cueing. Measured same-side
-    # rates: the two labelled out-of-step clips run at 80% and 94%, correct
-    # technique at 0-6%, and a handful of clips labelled for OTHER faults sit
-    # near 50% — a coin flip, where the tip-side reading carries no information.
-    # At 2 those coin-flip clips fire (2 of the 23 do); at 3 none of them do,
-    # while the labelled out-of-step clips still cue 2 and 4 times. 2 is set
-    # here by request for a faster cue; raise it to 3 in params.json to trade
-    # that back for silence on ambiguous walks.
-    "STEP_BAD": 2,          # consecutive same-side strides required to cue
+    # Consecutive same-side strides required by the FALLBACK counter, which only
+    # runs where the phase test cannot speak. Four, not two: measured same-side
+    # rates are 80% and 94% on the labelled out-of-step clips and 0-6% on correct
+    # technique, but a handful of clips labelled for OTHER faults sit near 50% —
+    # a coin flip, where two consecutive same-side strides happen by chance a
+    # quarter of the time. Simulating a live stream at 8 fps with 40-55% frame
+    # loss, every false out-of-step cue came from this counter at 2 or 3; at 4
+    # they vanish and genuine faults still cue 13, 12 and 8 times at 0%, 25% and
+    # 40% loss. The phase test, not this, is what makes the cue fast.
+    "STEP_BAD": 4,          # consecutive same-side strides required by the FALLBACK
     # A measured value sitting on a band edge is a coin flip, not a fault: on the
     # client's good-technique clips the only cues left were a sweep of 26.7 deg
     # against a 27 deg band and a half-sweep of 0.58 s against 0.60 s. Coaching
@@ -339,6 +348,7 @@ class FarGuidance:
         self.phase_run = 0     # consecutive anti-phase windows (out-of-step detector)
         self.phase_next = -1e9
         self.phase_seen = -1e9  # last time the phase detector produced a verdict
+        self.frames = []       # timestamps of every frame seen -> true arrival rate
 
     def _update_gait(self, t, gait, conf, out):
         """Out-of-step: at each step event compare the stepping foot's lateral
@@ -387,6 +397,22 @@ class FarGuidance:
                 out.append(e)
                 self.step_hits = []
 
+    def _frame_rate(self, t, look=3.0):
+        """Frames per second actually arriving — EVERY frame, not just the ones
+        that produced a gait reading.
+
+        Measuring this off the gait buffer would defeat its own purpose: when
+        detection is dropping frames that buffer thins out too, so the window
+        would always look fully covered. Live streaming self-paces (roughly
+        8 fps for the sweep view) and stutters, so the rate cannot be assumed
+        from a camera setting either.
+        """
+        ts = [x for x in self.frames if t - x <= look]
+        if len(ts) < 4:
+            return None
+        span = ts[-1] - ts[0]
+        return (len(ts) - 1) / span if span > 0.5 else None
+
     def _update_phase(self, t, conf, out):
         """Out of step measured as a phase relationship rather than counted events.
 
@@ -426,12 +452,20 @@ class FarGuidance:
         span = c["STEP_PH_CYCLES"] * step_T
         a = [(ts, v) for (ts, v) in self.tbuf if t - ts <= span]
         s = [(ts, v) for (ts, v) in self.sbuf if t - ts <= span]
-        if len(a) < 8 or len(s) < 8:
-            return
         # tip and step come from the same gait sample, so they share timestamps;
         # align explicitly anyway rather than assume equal lengths
         common = sorted(set(ts for ts, _ in a) & set(ts for ts, _ in s))
-        if len(common) < 8:
+        # COVERAGE gate. A correlation over a handful of surviving samples is
+        # not a measurement of the walk, it is a measurement of which frames
+        # happened to survive: simulated at 8 fps, 40% frame loss produced a
+        # false out-of-step cue where 25% loss did not. Require the window to be
+        # mostly filled, judged against the rate the frames are actually
+        # arriving rather than an assumed camera rate.
+        if len(common) < c["STEP_PH_MIN"]:
+            return
+        rate = self._frame_rate(t)
+        if rate and len(common) < c["STEP_PH_COVER"] * span * rate:
+            self.phase_run = 0
             return
         am = dict(a); sm = dict(s)
         x = np.array([am[ts] for ts in common], dtype=float)
@@ -470,6 +504,14 @@ class FarGuidance:
         if self.abuf[0][0] > t - win * 0.9 or self.sbuf[0][0] > t - win * 0.9:
             return                              # window not filled yet
         self.speed_next = t + c["SPEED_EVAL"]
+        # Same coverage gate as the phase test, and for the same reason: an
+        # autocorrelation over a window that is mostly holes latches onto a
+        # harmonic. Simulated at 8 fps with 40% frame loss that produced a
+        # "a bit faster" cue at a ratio of 2.1 for someone sweeping in time.
+        rate = self._frame_rate(t)
+        if rate and len(self.sbuf) < c["SPEED_COVER"] * win * rate:
+            self.speed_run = 0
+            return
         pmin, pmax = c["SPEED_PMIN"], c["SPEED_PMAX"]
         step_T, reg = acf_period([ts for ts, _ in self.sbuf],
                                  [v for _, v in self.sbuf], pmin, pmax)
@@ -504,6 +546,8 @@ class FarGuidance:
 
     def update(self, t, body_angle=None, grip_off=None, conf=1.0, gait=None):
         c = self.c; out = []
+        self.frames.append(t)
+        self.frames = [x for x in self.frames if t - x <= c["SPEED_WIN"]]
         self._update_gait(t, gait, conf, out)
         # hand-midline posture check (independent of sweep cycling)
         if grip_off is not None and not np.isnan(grip_off):

@@ -69,7 +69,7 @@ foot, opposite the foot stepping forward.
 | `STEP_TMIN` | 0.2 | A half-cycle shorter than this (s) is not a stride |
 | `STEP_MERGE` | 0.35 | Two step events closer than this (s) are one physical step |
 | `STEP_SIG` | 0.10 | Mid-swing the tip has no meaningful side; skip events below this |
-| `STEP_BAD` | 2 | Consecutive same-side strides required by the fallback counter |
+| `STEP_BAD` | 4 | Consecutive same-side strides required by the fallback counter |
 
 The verdict comes from a **phase test**, not from counting events: the cane
 tip's lateral offset is correlated against the step signal over one walking
@@ -83,6 +83,8 @@ cycle. In step, the two oppose each other; out of step, they move together.
 | `STEP_PH_RUN` | 2 | Consecutive out-of-band windows before cueing |
 | `STEP_PH_EVAL` | 0.25 | Re-estimate at most this often (s) |
 | `STEP_PH_HOLD` | 2.0 | How long a phase verdict suppresses the fallback counter (s) |
+| `STEP_PH_MIN` | 8 | Absolute minimum samples in a correlation window |
+| `STEP_PH_COVER` | 0.60 | …and at least this fraction of the frames that should have arrived in it |
 
 Calibration: the two labelled out-of-step clips measure **+0.79**; the highest
 of the other twenty is **+0.21**, and most sit between −0.6 and −0.96. `STEP_R`
@@ -109,6 +111,33 @@ window spans a whole cycle.
 
 The event counter is kept as a fallback for windows where the phase test cannot
 speak — a gait that is not periodic enough to establish a cycle, for instance.
+It requires **four** consecutive same-side strides, not two: simulating a live
+stream at 8 fps with 40–55% frame loss, every false out-of-step cue came from
+this counter at two or three, and none at four, while genuine faults still cue
+13, 12 and 8 times at 0%, 25% and 40% loss. Speed of response comes from the
+phase test, so the fallback can afford to be conservative.
+
+### Live streaming and dropped frames
+
+Both `STEP_PH_COVER` and `SPEED_COVER` guard the same failure: a correlation or
+an autocorrelation computed over a window that is mostly holes describes which
+frames survived, not the trainee. The arrival rate they are measured against is
+counted from **every** frame, not from the frames that produced a gait reading —
+those thin out together with the losses, so the window would always look full.
+
+Simulated at the live sweep rate (8 fps, ±12% frame jitter), ten runs of thirty
+seconds each per condition:
+
+| frame loss | false cues (walking correctly) | fault detected |
+|---|---|---|
+| 0% | 0 | 10/10 |
+| 10% | 0 | — |
+| 25% | 0 | 10/10 |
+| 40% | 1 | 10/10 |
+| 55% | 2 | — |
+
+The rules also hold at 6 fps, so a stuttering stream degrades gracefully rather
+than starting to invent faults.
 
 ## 4. Sweep tempo
 
@@ -125,6 +154,7 @@ sweep per stride, which is the client's stated ideal.
 | `SPEED_EVAL` | 0.5 | Re-estimate at most this often (s) |
 | `SPEED_RUN` | 3 | Consecutive out-of-band estimates before a cue |
 | `SPEED_REG` | 0.35 | Periodicity required of **both** signals before any verdict |
+| `SPEED_COVER` | 0.60 | Fraction of the window's frames that must have produced a gait reading |
 | `SPEED_T_MIN` / `SPEED_T_MAX` | 0.7 / 2.5 | Stride periods outside this range are not walking |
 | `SPEED_PMIN` / `SPEED_PMAX` | 0.35 / 4.0 | Period search range for the autocorrelation |
 

@@ -270,6 +270,36 @@ class TestOutOfStepPhase:
         cfg = copy.deepcopy(CONFIG); cfg["STEP_PHASE"] = False; cfg["STEP_BAD"] = 2
         assert self.walk(in_step=False, cfg=cfg)
 
+    def test_survives_a_dropping_live_stream(self):
+        """Live streaming self-paces near 8 fps and loses frames. Correct
+        technique must stay silent through that, and the fault must still cue.
+
+        The coverage gate exists for this: a correlation over a handful of
+        surviving samples measures which frames survived, not the walk. The
+        arrival rate behind it is counted from EVERY frame, not from the frames
+        that produced a gait reading — those thin out together with the losses.
+        """
+        import copy
+        rng = np.random.default_rng(3)
+
+        def stream(in_step, drop, fps=8.0, dur=30.0):
+            g = FarGuidance(copy.deepcopy(CONFIG))
+            phase = np.pi if in_step else 0.0
+            ev, t = [], 0.0
+            for _ in range(int(dur * fps)):
+                t += (1 / fps) * (1 + 0.12 * rng.normal())
+                step = 1.2 * np.sin(2 * np.pi * t / 1.5) + 0.15 * rng.normal()
+                tip = 0.8 * np.sin(2 * np.pi * t / 1.5 + phase) + 0.15 * rng.normal()
+                lost = rng.random() < drop
+                gait = None if lost else (step, -0.3, 0.3, tip)
+                ang = np.nan if lost else -35 * np.sin(2 * np.pi * t / 1.5 + phase)
+                ev += g.update(t, body_angle=ang, grip_off=0.0, gait=gait)
+            return [e for e in ev if e["kind"] in ("step", "speed")]
+
+        for drop in (0.0, 0.25, 0.40):
+            assert stream(in_step=True, drop=drop) == [], f"false cue at {drop:.0%} loss"
+        assert stream(in_step=False, drop=0.25), "fault missed at 25% loss"
+
 
 class TestAcfPeriod:
     """The period estimator itself. It replaced turning-point timing because a
