@@ -181,7 +181,7 @@ Three things worth knowing before touching these:
 turning-point tempo estimator. It is off by default and kept only so the two
 approaches can be compared.
 
-## 5. Wrist rolling (close-up view)
+## 5. Wrist rolling
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -194,6 +194,29 @@ approaches can be compared.
 The offline rolling detector uses a separate threshold in `pipeline.py`
 (`ROLL_STD`, 100° of knuckle-angle spread over a 3 s window). True rolling
 measures 104–142° across both filming setups; steady sweeping measures 15–93°.
+
+The hand landmarks come from **hand21**, our distilled 21-keypoint model, run on
+a crop the pose model places around the grip — the same arrangement offline and
+live. Two constants in `pipeline.py` govern it: `HAND21_CONF` (0.10, the
+detection gate, deliberately lower than the pose student's `CONF` of 0.25
+because a hand in a far-view crop is a far smaller target) and `HAND_LIVE_VIS`
+(0.3, the mean landmark confidence below which the frame is treated as no hand).
+
+`HAND21_LIVE=0` switches the live path back to **MediaPipe Hands**. The two are
+complementary rather than ranked: MediaPipe expects a hand filling a good part
+of the frame and is the better model for a true close-up, while hand21 reads a
+hand the pose model has already located. Streamed through the live socket at
+1280 px capture, measured per frame:
+
+| footage | MediaPipe | hand21 |
+|---|---|---|
+| client's rolling clip | 56% detected, 3 cues | 100% detected, 11 cues |
+| our own rolling clip | 1% detected, no cue | 45% detected, cues |
+| correct technique (both sets) | silent | silent |
+
+Detection also scales hard with capture resolution — 0% at 480 px wide, 29% at
+960, 45% at 1280 — which is why the live hand view captures at 1280 while the
+sweep view stays at 480.
 
 ## 6. General
 

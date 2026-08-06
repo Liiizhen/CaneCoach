@@ -20,8 +20,9 @@ the screen to use a practice session.
 
 - A computer (Windows, Mac, or Linux) with a webcam — a laptop is fine
 - The Chrome or Edge browser
-- Enough space to stand about **4–6 metres back** from the camera for
-  full-body practice, with your whole body — head to feet — in the picture
+- Enough space to stand about **4–6 metres back** from the camera, with your
+  whole body — head to feet — in the picture. Every skill is coached from that
+  one position, including the hand and grip check
 - A friend or family member can help with the one-time setup below; after
   that, daily practice needs no sighted assistance
 
@@ -39,8 +40,11 @@ enter the invite code provided with your deployment.
 ## Practising live (trainee)
 
 1. From your dashboard, choose **Practice**.
-2. Pick the skill: **Cane sweep** (full-body, stand 4–6 m back) or
-   **Hand & grip** (close-up, hold your hand near the camera).
+2. Pick the skill: **Cane sweep** or **Hand & grip**. Both need the same
+   framing — **stand back far enough that your whole body and the cane are in
+   the picture**, about 4–6 m. Hand & grip finds your cane hand by first
+   finding you, so a close-up of the hand alone gives it nothing to work
+   with. Hold the cane as you normally would.
 3. Press **Start**. Practise as your instructor taught you.
 4. Listen: CaneCoach speaks a short cue whenever it notices something to
    correct, and stays quiet while your technique is good.
@@ -101,5 +105,6 @@ a 10-second phone clip is typically analysed in about 15 seconds.
 | The camera will not start | The browser needs camera permission: look for the camera icon in the address bar and choose Allow. Camera access also requires the site to be opened over HTTPS or on the same computer (`localhost`). |
 | No cues during sweep practice | Stand further back — your whole body, including feet, must be in the picture. Good, steady technique also produces silence: no news is good news. |
 | No out-of-step cues | Your feet are probably out of the picture; step back until they are visible. |
+| No cues in Hand & grip practice | Stand back so your **whole body and the cane** are in the picture, and hold the cane as usual. This view finds your cane hand by finding you first, so holding your hand up to the camera does not help — it stops it working. Good light and a plain background also help, because your hand is small in the picture. |
 | An uploaded video fails to analyse | Very unusual formats may not be readable. Re-record with the phone's standard camera app, or contact your supervisor. |
 | The voice is too fast or too slow | Open Settings and adjust the speech rate. |
