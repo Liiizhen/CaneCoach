@@ -27,6 +27,18 @@ api.interceptors.response.use(
       localStorage.removeItem('auth-storage');
       window.location.href = '/login';
     }
+    // "insufficient role" means this tab is showing pages the signed-in account
+    // cannot use — normally because another tab signed in as a different role
+    // and replaced the shared token. Showing the raw error strands the user on
+    // a page they can never make work, so send them to their own dashboard.
+    if (error.response?.status === 403 && error.response?.data?.detail === 'insufficient role') {
+      let role: string | undefined;
+      try {
+        role = JSON.parse(localStorage.getItem('auth-storage') || '{}')?.state?.user?.role;
+      } catch { /* fall through to the trainee dashboard */ }
+      const home = role === 'supervisor' ? '/supervisor/dashboard' : '/trainee/dashboard';
+      if (window.location.pathname !== home) window.location.href = home;
+    }
     return Promise.reject(error);
   }
 );

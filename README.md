@@ -87,16 +87,18 @@ are all tested without a database.
 codes and error mapping (400/401/403/404/409/422/429), the admin-never-
 self-service and supervisor-invite gates, and the login throttle.
 
-**2. Frontend unit & component tests** (vitest + testing-library — 13 tests):
+**2. Frontend unit & component tests** (vitest + testing-library — 18 tests):
 
 ```
 cd frontend && npm test
 ```
 
 Covers the session display helpers (mappings + unknown/garbage fallbacks),
-Button behaviour (click, disabled, loading), and a regression test pinning
-the live-session routing rule: supervisor lists must send live sessions to
-the watch page, never the replay page.
+Button behaviour (click, disabled, loading), a regression test pinning the
+live-session routing rule (supervisor lists must send live sessions to the
+watch page, never the replay page), and the cross-tab auth rule: tabs share
+localStorage, so signing in as a second account elsewhere must move this tab
+to that account rather than leave it rendering pages it can no longer use.
 
 **3. RBAC E2E integration tests** (11 tests against the real compose stack):
 
