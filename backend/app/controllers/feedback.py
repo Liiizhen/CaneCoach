@@ -140,10 +140,14 @@ async def upload_and_analyse(
         blocking work, so it runs in a worker thread (live sockets share the loop)."""
         norm = _normalise_upload(tmp.name)
         if norm:
-            os.unlink(tmp.name)
-            store_path, suffix = norm, ".mp4"
+            # Keep the original until analysis is done: the rolling check reads
+            # the hand, which does not survive the downscale to 480p (a far-view
+            # grip crop loses three quarters of its pixels and the knuckle angle
+            # is recovered on 8% of frames instead of 40%). Everything else runs
+            # on the normalised file, which is also what gets archived.
+            roll_path, store_path, suffix = tmp.name, norm, ".mp4"
         else:
-            store_path = tmp.name
+            roll_path, store_path = None, tmp.name
         probe = cv2.VideoCapture(store_path)
         readable = probe.isOpened() and probe.read()[0]
         probe.release()
@@ -152,7 +156,12 @@ async def upload_and_analyse(
             # request "succeeded" with an empty analysis and a junk session
             raise HTTPException(status_code=400,
                                 detail="that file could not be read as a video")
-        events = pipeline.analyse_video(store_path, task_type) if analyse else []
+        try:
+            events = pipeline.analyse_video(store_path, task_type,
+                                            roll_path=roll_path) if analyse else []
+        finally:
+            if roll_path and os.path.exists(roll_path):
+                os.unlink(roll_path)
 
         # standalone upload becomes its own (ended) session record
         own_session = session is None

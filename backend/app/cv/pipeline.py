@@ -276,8 +276,49 @@ def _knuckle_angle(frame, kp):
     return float(np.degrees(np.arctan2(v[1], v[0])))
 
 
-def _sweep_events(video_path):
-    """Comprehensive far-view analysis: sweep guidance + wrist-rolling post-pass."""
+def _scan_knuckles(video_path):
+    """(t, knuckle_angle) samples for the rolling check, scanned at half frame rate.
+
+    Split out so the roll scan can run on a DIFFERENT file from the rest of the
+    analysis. Uploads are normalised to <=480p before analysis, which is fine
+    for the body but not for the hand: on a far-view shot the grip crop at 480p
+    is a quarter of the pixels it has in the original, and hand21 recovers a
+    knuckle angle on 8% of frames instead of 40%. The roll post-pass needs
+    eight samples inside a three-second window, so at that density no window
+    ever qualifies and rolling goes undetected rather than reported.
+    """
+    sess = _get_student()
+    in_name = sess.get_inputs()[0].name
+    cap = cv2.VideoCapture(video_path)
+    knuckles = []
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
+        fi = -1
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                break
+            fi += 1
+            if fi % 2:
+                continue
+            blob, scale, dx, dy = _letterbox(f)
+            kp = _decode(sess.run(None, {in_name: blob})[0], scale, dx, dy)
+            if kp is None:
+                continue
+            ka = _knuckle_angle(f, kp)
+            if ka is not None:
+                knuckles.append((fi / fps, ka))
+    finally:
+        cap.release()
+    return knuckles
+
+
+def _sweep_events(video_path, roll_path=None):
+    """Comprehensive far-view analysis: sweep guidance + wrist-rolling post-pass.
+
+    roll_path: scan the rolling check on this file instead (the pre-normalised
+    original, where the hand is still big enough to read).
+    """
     sess = _get_student()
     in_name = sess.get_inputs()[0].name
     guide = FarGuidance()
@@ -300,14 +341,17 @@ def _sweep_events(video_path):
             if kp is not None:
                 body_angle, grip_off = _geometry(kp, pivot.pick(kp, t))
                 gait = _step_signals(kp)
-                if not np.isnan(body_angle) and fi % 2 == 0:      # roll scan at half rate
-                    ka = _knuckle_angle(f, kp)
+                if roll_path is None and not np.isnan(body_angle) and fi % 2 == 0:
+                    ka = _knuckle_angle(f, kp)          # roll scan at half rate
                     if ka is not None:
                         knuckles.append((t, ka))
             for e in guide.update(t, body_angle=body_angle, grip_off=grip_off, gait=gait):
                 events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
     finally:
         cap.release()
+
+    if roll_path is not None:
+        knuckles = _scan_knuckles(roll_path)
 
     # rolling post-pass: SUSTAINED high knuckle-line oscillation -> "do not
     # roll" + suppress misleading cues. Two guards against tracker noise
@@ -583,10 +627,15 @@ def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
             "events": events}
 
 
-def analyse_video(video_path: str, task_type: str) -> list[dict]:
-    """Analyse a full practice clip; return feedback events (dicts) ordered by time."""
+def analyse_video(video_path: str, task_type: str, roll_path: str = None) -> list[dict]:
+    """Analyse a full practice clip; return feedback events (dicts) ordered by time.
+
+    roll_path: optional pre-normalisation copy of the same clip. The rolling
+    check reads the hand, which does not survive the downscale to 480p, so it
+    is scanned there while everything else uses the normalised file.
+    """
     if task_type == "sweep":
-        events = _sweep_events(video_path)
+        events = _sweep_events(video_path, roll_path=roll_path)
     elif task_type == "hand":
         events = _hand_events(video_path)
     else:
