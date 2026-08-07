@@ -32,7 +32,9 @@ Coached skills, per the agreed scope:
 Deployment expectations confirmed with the client (3 Aug meeting): compute
 runs **server-side** so results are identical on every client device; clients
 only capture video and receive feedback. End-to-end feedback latency must stay
-under **200 ms** — the local Docker deployment measures 40–60 ms. Desktop and
+under **200 ms** — measured on the local Docker deployment as a round trip from
+sending a frame to receiving the result: **23 ms** median for the sweep view and
+**56 ms** for the hand view, which runs two models. Desktop and
 laptop browsers are in scope (verified on macOS and Windows); mobile phones
 are not required. One active user at a time is sufficient capacity.
 
