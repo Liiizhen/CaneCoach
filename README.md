@@ -87,7 +87,7 @@ are all tested without a database.
 codes and error mapping (400/401/403/404/409/422/429), the admin-never-
 self-service and supervisor-invite gates, and the login throttle.
 
-**2. Frontend unit & component tests** (vitest + testing-library — 18 tests):
+**2. Frontend unit & component tests** (vitest + testing-library — 22 tests):
 
 ```
 cd frontend && npm test
@@ -99,6 +99,8 @@ live-session routing rule (supervisor lists must send live sessions to the
 watch page, never the replay page), and the cross-tab auth rule: tabs share
 localStorage, so signing in as a second account elsewhere must move this tab
 to that account rather than leave it rendering pages it can no longer use.
+The speech switch is covered both ways: turning it back on has to revive a
+synthesiser the browser may have left paused, not just flip a flag.
 
 **3. RBAC E2E integration tests** (11 tests against the real compose stack):
 

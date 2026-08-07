@@ -39,6 +39,23 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
     speak('This is a preview of the current speech rate.');
   };
 
+  const handleSpeechToggle = (enabled: boolean) => {
+    setSpeechEnabled(enabled);
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    if (enabled) {
+      // Turning speech back on has to actually bring it back. Chrome can leave
+      // the synthesiser paused, or holding a queue from before it was muted,
+      // and in that state every later utterance is silently dropped — which
+      // reads to the user as "I turned it off once and it never came back".
+      synth.cancel();
+      synth.resume();
+      synth.speak(new SpeechSynthesisUtterance('Speech on'));
+    } else {
+      synth.cancel();          // stop mid-sentence rather than finish talking
+    }
+  };
+
   const handleSave = () => {
     setSpeechRate(tempRate);
     setInputDebounceMs(tempDebounce);
@@ -54,11 +71,11 @@ export function SettingsPanel({ open, onClose }: SettingsPanelProps) {
             type="checkbox"
             id="speech-enabled"
             checked={speechEnabled}
-            onChange={(e) => setSpeechEnabled(e.target.checked)}
+            onChange={(e) => handleSpeechToggle(e.target.checked)}
             onKeyDown={(e) => {
               // native checkboxes toggle on Space only; vision-impaired users
               // reach for Enter just as often, so honour both
-              if (e.key === 'Enter') { e.preventDefault(); setSpeechEnabled(!speechEnabled); }
+              if (e.key === 'Enter') { e.preventDefault(); handleSpeechToggle(!speechEnabled); }
             }}
             className="accent-[var(--color-accent)] w-4 h-4"
             data-announce="Speech"

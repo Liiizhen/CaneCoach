@@ -469,7 +469,12 @@ export function LiveSessionPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6">
+    <div
+      className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6"
+      // the focus announcer reads this to leave coaching cues alone while a
+      // session is running
+      data-live-session={isStreaming ? 'active' : undefined}
+    >
       <div className="flex-1 min-w-0">
         <Card padding="lg">
           <div className="flex flex-col gap-5">

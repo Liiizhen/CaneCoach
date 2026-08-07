@@ -161,7 +161,11 @@ export function useFocusAnnouncer() {
       focusTimerRef.current = setTimeout(() => {
         const text = getElementAnnounceText(target);
         if (text && text !== lastSpokenRef.current) {
-          cancel();
+          // Interrupt a stale announcement, but never a coaching cue: during a
+          // live session the focus moving — onto the Stop button, or wherever
+          // the browser puts it after a click — was cancelling the cue that had
+          // just been spoken, so the trainee heard nothing.
+          if (!document.querySelector('[data-live-session="active"]')) cancel();
           speak(text);
           lastSpokenRef.current = text;
         }
