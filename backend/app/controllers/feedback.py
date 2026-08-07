@@ -479,8 +479,15 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     task = session["task_type"]
     await ws.accept()
     guide = FarGuidance() if task == "sweep" else NearGuidance()
-    hand = pipeline.new_hand_landmarker() if task == "hand" else None
-    hand_target = pipeline.HandTarget() if task == "hand" else None
+    # Live hand roll runs hand21 on a crop the pose model places around the
+    # grip. HAND21_LIVE=0 falls back to MediaPipe Hands, which expects a hand
+    # filling the frame — the right model for a true close-up, and the wrong
+    # one at practice distance, where it found a hand in 1% of our frames.
+    # Only build the MediaPipe landmarker when that fallback is selected:
+    # loading it costs a second of TFLite start-up the default path never uses.
+    _use_mediapipe = task == "hand" and os.environ.get("HAND21_LIVE") == "0"
+    hand = pipeline.new_hand_landmarker() if _use_mediapipe else None
+    hand_target = pipeline.HandTarget() if _use_mediapipe else None
     t0 = time.monotonic()
     fired = []                     # events of this live session -> persisted on disconnect
     try:
@@ -493,13 +500,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
             if task == "sweep":            # inference blocks: off the event loop
                 out = await run_in_threadpool(pipeline.sweep_live_frame, frame, t, guide)
             else:
-                # Live hand roll runs hand21 on a pose-located grip crop by
-                # default; HAND21_LIVE=0 falls back to MediaPipe Hands. hand21
-                # needs the BODY in shot, because the crop is placed from the
-                # student pose's grip keypoint — a close-up of the hand alone
-                # gives it nothing to aim at, which is what MediaPipe is for.
-                fn = (pipeline.hand_live_frame
-                      if os.environ.get("HAND21_LIVE") == "0"
+                fn = (pipeline.hand_live_frame if _use_mediapipe
                       else pipeline.hand21_live_frame)
                 out = await run_in_threadpool(fn, frame, t, hand, guide, hand_target)
             for e in out.get("events") or []:
