@@ -73,7 +73,7 @@ PostgreSQL (users, sessions, events, annotations)
 
 | Decision | Why |
 |---|---|
-| **Single distilled 14-kpt model** (person + cane grip/tip + ankles) instead of separate person-pose + cane detector | One forward pass: 13 ms CPU vs ~99 ms for the two-model stack; ankles enable gait (out-of-step) coaching next |
+| **Single distilled 14-kpt model** (person + cane grip/tip + ankles) instead of separate person-pose + cane detector | One forward pass at 13 ms CPU. The off-the-shelf alternative the proposal assumed — MediaPipe for the person plus a YOLO cane detector — measured ~99 ms on the client's footage and reported no grip or tip, so it was never shipped. Ankles came with the same model and enabled gait coaching |
 | **Wrist as the sweep pivot** (not the grip) | Biomechanically the motion rotates about the wrist joint; measured closer agreement with instructor judgement |
 | **Rule-based feedback layer, not a classifier** | Cues must be explainable to trainees and auditable by supervisors; rules (macro-F1 0.85) also beat SVM/NB under our data scarcity |
 | **Variance-based rolling detection** (knuckle-angle standard deviation over a 3 s window, threshold 100°) | Invariant to cross-domain model bias — true rolling measures 104–142° across both filming setups while steady sweeping stays at 15–93°. The threshold was raised from 60° after a second setup showed higher baseline knuckle jitter; windows above 150° are rejected as tracker glitches, since a wrist cannot oscillate that fast |
