@@ -11,7 +11,10 @@ const synth = {
 beforeEach(() => {
   vi.clearAllMocks();
   Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth });
-  (globalThis as any).SpeechSynthesisUtterance = class { constructor(public text: string) {} };
+  (globalThis as any).SpeechSynthesisUtterance = class {
+    text: string;
+    constructor(text: string) { this.text = text; }
+  };
   useSettingsStore.setState({ speechEnabled: true, speechRate: 0.9 });
 });
 
