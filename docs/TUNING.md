@@ -210,12 +210,12 @@ hand the pose model has already located. Streamed through the live socket at
 
 | footage | MediaPipe | hand21 |
 |---|---|---|
-| client's rolling clip | 56% detected, 3 cues | 100% detected, 11 cues |
-| our own rolling clip | 1% detected, no cue | 45% detected, cues |
+| client's rolling clip (314 frames) | 56.4% detected, 3 cues | 100% detected, 11 cues |
+| our own rolling clip (196 frames) | 1.0% detected, no cue | 45.4% detected, cues |
 | correct technique (both sets) | silent | silent |
 
 Detection also scales hard with capture resolution — 0% at 480 px wide, 29% at
-960, 45% at 1280 — which is why the live hand view captures at 1280 while the
+960, 45.4% at 1280 — which is why the live hand view captures at 1280 while the
 sweep view stays at 480.
 
 ## 6. General

@@ -137,11 +137,11 @@ the unit layers above isolate logic without I/O instead of mocking.
 - **Live hand-roll coaching needs the whole body in shot.** The hand landmarks
   come from hand21 run on a crop placed by the pose model's grip keypoint, so a
   close-up of the hand alone gives it nothing to aim at. Detection also scales
-  hard with capture resolution — measured 0% at 480 px wide, 29% at 960 and 45%
-  at 1280 on the same clip — which is why the hand view captures at 1280 while
+  hard with capture resolution — measured 0% at 480 px wide, 29.1% at 960 and
+  45.4% at 1280 on the same clip — which is why the hand view captures at 1280 while
   the sweep view stays at 480. `HAND21_LIVE=0` falls back to MediaPipe Hands,
-  which is the better choice for a genuine close-up but detected 1% of frames
-  on far-view footage where hand21 reaches 45%.
+  which is the better choice for a genuine close-up but detected 1.0% of frames
+  on far-view footage where hand21 reaches 45.4%.
 - **Out-of-step and tempo need feet in frame and an intact stream.** Both gate
   on ankle confidence and on how much of their window actually arrived: a
   correlation over a window that is mostly dropped frames describes the

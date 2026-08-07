@@ -77,7 +77,7 @@ PostgreSQL (users, sessions, events, annotations)
 | **Wrist as the sweep pivot** (not the grip) | Biomechanically the motion rotates about the wrist joint; measured closer agreement with instructor judgement |
 | **Rule-based feedback layer, not a classifier** | Cues must be explainable to trainees and auditable by supervisors; rules (macro-F1 0.85) also beat SVM/NB under our data scarcity |
 | **Variance-based rolling detection** (knuckle-angle standard deviation over a 3 s window, threshold 100°) | Invariant to cross-domain model bias — true rolling measures 104–142° across both filming setups while steady sweeping stays at 15–93°. The threshold was raised from 60° after a second setup showed higher baseline knuckle jitter; windows above 150° are rejected as tracker glitches, since a wrist cannot oscillate that fast |
-| **hand21 on a pose-located crop, not MediaPipe on the frame** | MediaPipe looks for a hand in the whole scene and barely finds one at practice distance — streamed live it returned landmarks on 1% of frames of our own rolling clip and 56% of the client's, against 45% and 100% for hand21. Locating the grip with the pose model first is what makes the hand readable at 4–6 m, and it means the trainee never has to hold their hand to the camera. `HAND21_LIVE=0` restores MediaPipe for genuine close-up work |
+| **hand21 on a pose-located crop, not MediaPipe on the frame** | MediaPipe looks for a hand in the whole scene and barely finds one at practice distance — streamed live it returned landmarks on 1.0% of frames of our own rolling clip and 56.4% of the client's, against 45.4% and 100% for hand21. Locating the grip with the pose model first is what makes the hand readable at 4–6 m, and it means the trainee never has to hold their hand to the camera. `HAND21_LIVE=0` restores MediaPipe for genuine close-up work |
 | **ONNX Runtime CPU-only backend** | No GPU requirement for deployment; models are env-swappable (`STUDENT_ONNX`) for A/B testing |
 | **Supervisor cue curation** | A human stays over every AI cue before it reaches formal review — accuracy and accountability |
 | **Per-keypoint confidence gating (0.3)** | The model reports honest uncertainty (e.g. feet out of frame); rules and UI silently skip low-confidence points rather than guessing |
@@ -106,7 +106,7 @@ PostgreSQL (users, sessions, events, annotations)
   refuses to coach on an unusable shot is future work.
 - **Hand-roll detection is the weakest link at distance.** The hand occupies a
   few dozen pixels at practice range, so the landmark model reads it on 100% of
-  frames in the client's footage but only 45% in our own, filmed further back.
+  frames in the client's footage but only 45.4% in our own, filmed further back.
   The rolling verdict needs a sustained window of samples, so a clip filmed too
   far away produces silence rather than a wrong answer — which is the safe
   failure, but it is still a missed fault. Filming closer, better light, and a
