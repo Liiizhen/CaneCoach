@@ -132,7 +132,7 @@ PostgreSQL (users, sessions, events, annotations)
 | Item | Content |
 |---|---|
 | Documentation | This page, `INSTALL.md`, `TUNING.md`, `API.md`, `USER_GUIDE.md`, `README.md`, `CONTRIBUTING.md`, proposal & sprint reports |
-| Code & models | GitHub repository (full history, PRs, CI) + Hugging Face model/dataset archive |
+| Code & models | Source (full history, CI): <https://github.com/Liiizhen/CaneCoach> · Models/datasets/benchmark logs: <https://huggingface.co/datasets/Liiizhen/canecoach-cane-raw> (private — access granted on request; ownership transfer offered) |
 | Handover meeting | Walkthrough of architecture, operations, and the retrain playbook; Q&A |
 | Topics to agree | Hosting/ownership transfer, data-consent handling for recorded sessions, future-work priorities (gait rule, generalization retrain, async analysis) |
-| Continuation | Team position on post-semester involvement to be confirmed at the final demo |
+| Continuation | Active development concluded with the capstone term. The team remains reachable by email for handover questions while the O&M team evaluates the prototype; everything needed to continue without us — documentation, retuning toolkit, model registry — is part of this handover |

@@ -26,11 +26,16 @@ code, env `SUPERVISOR_INVITE_CODE`). RBAC is enforced server-side and covered by
 | POST | `/logout` | ✅ | invalidates token |
 | GET | `/me` | ✅ | current user profile |
 
-**Example**
+**Example** (runnable against the local stack as-is):
+```bash
+curl -X POST http://localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"trainee@example.com","password":"password"}'
+```
 ```json
-POST /api/auth/login
-{"email": "trainee@example.com", "password": "password"}
-→ 200 {"token": "…", "user": {"id": 1, "role": "trainee", …}}
+{"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…",
+ "user": {"id": 1, "full_name": "Demo Trainee",
+          "email": "trainee@example.com", "role": "trainee"}}
 ```
 
 ## Sessions — `/api/sessions`
