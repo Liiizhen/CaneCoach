@@ -19,7 +19,7 @@ the screen to use a practice session.
 ## What you need
 
 - A computer (Windows, Mac, or Linux) with a webcam — a laptop is fine
-- The Chrome or Edge browser
+- The Chrome, Edge or Safari browser
 - Enough space to stand about **4–6 metres back** from the camera, with your
   whole body — head to feet — in the picture. Every skill is coached from that
   one position, including the hand and grip check

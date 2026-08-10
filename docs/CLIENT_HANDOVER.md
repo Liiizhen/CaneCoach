@@ -51,8 +51,8 @@ FastAPI backend — controllers / services / repositories
   │        │
   │        ├── CV pipeline (ONNX Runtime CPU; no torch in image)
   │        │     ├─ far view: student14 pose model (person + cane, 14 kpts)
-  │        │     ├─ hand roll: hand21 (distilled 21-kpt) on a pose-located
-  │        │     │             grip crop; MediaPipe Hands via HAND21_LIVE=0
+  │        │     ├─ hand roll: hand21 (distilled 21-kpt) on a
+  │        │     │             pose-located grip crop
   │        │     └─ rules layer → spoken-cue events (FarGuidance/NearGuidance)
   │        └── media store (archived session videos + thumbnails)
   ▼
@@ -77,7 +77,7 @@ PostgreSQL (users, sessions, events, annotations)
 | **Wrist as the sweep pivot** (not the grip) | Biomechanically the motion rotates about the wrist joint; measured closer agreement with instructor judgement |
 | **Rule-based feedback layer, not a classifier** | Cues must be explainable to trainees and auditable by supervisors; rules (macro-F1 0.85) also beat SVM/NB under our data scarcity |
 | **Variance-based rolling detection** (knuckle-angle standard deviation over a 3 s window, threshold 100°) | Invariant to cross-domain model bias — true rolling measures 104–142° across both filming setups while steady sweeping stays at 15–93°. The threshold was raised from 60° after a second setup showed higher baseline knuckle jitter; windows above 150° are rejected as tracker glitches, since a wrist cannot oscillate that fast |
-| **hand21 on a pose-located crop, not MediaPipe on the frame** | MediaPipe looks for a hand in the whole scene and barely finds one at practice distance — streamed live it returned landmarks on 1.0% of frames of our own rolling clip and 56.4% of the client's, against 45.4% and 100% for hand21. Locating the grip with the pose model first is what makes the hand readable at 4–6 m, and it means the trainee never has to hold their hand to the camera. `HAND21_LIVE=0` restores MediaPipe for genuine close-up work |
+| **hand21 on a pose-located crop, not MediaPipe on the frame** | MediaPipe looks for a hand in the whole scene and barely finds one at practice distance — streamed live it returned landmarks on 1.0% of frames of our own rolling clip and 56.4% of the client's, against 45.4% and 100% for hand21. Locating the grip with the pose model first is what makes the hand readable at 4–6 m, and it means the trainee never has to hold their hand to the camera |
 | **ONNX Runtime CPU-only backend** | No GPU requirement for deployment; models are env-swappable (`STUDENT_ONNX`) for A/B testing |
 | **Supervisor cue curation** | A human stays over every AI cue before it reaches formal review — accuracy and accountability |
 | **Per-keypoint confidence gating (0.3)** | The model reports honest uncertainty (e.g. feet out of frame); rules and UI silently skip low-confidence points rather than guessing |
@@ -124,8 +124,8 @@ PostgreSQL (users, sessions, events, annotations)
   normalisation pass roughly halves analysis time, and queue-based workers
   remain the upgrade path for long recordings).
 - One npm advisory remains open by choice: React Router's RSC-mode CSRF does
-  not apply to our SPA usage; upgrading to the next major router version is
-  deferred until after the final demo.
+  not apply to our SPA usage; the router major-version upgrade is left to a
+  maintenance window rather than the submission freeze.
 
 ## 6. Handover plan
 

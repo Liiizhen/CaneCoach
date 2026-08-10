@@ -1,0 +1,232 @@
+{
+ "poor/Cane arc too narrow on both sides": {
+  "file": "poor__Cane arc too narrow on both sides.npz",
+  "frames": 615,
+  "fps": 59.942,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Cane arc too narrow on both sides.MOV",
+  "label": "poor"
+ },
+ "poor/Cane arc too wide on both sides": {
+  "file": "poor__Cane arc too wide on both sides.npz",
+  "frames": 928,
+  "fps": 59.942,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Cane arc too wide on both sides.MOV",
+  "label": "poor"
+ },
+ "poor/Cane arc too wide on the left and too narrow on the right": {
+  "file": "poor__Cane arc too wide on the left and too narrow on the right.npz",
+  "frames": 681,
+  "fps": 59.938,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Cane arc too wide on the left and too narrow on the right.MOV",
+  "label": "poor"
+ },
+ "poor/Cane arc too wide on the right and too narrow on the left": {
+  "file": "poor__Cane arc too wide on the right and too narrow on the left.npz",
+  "frames": 900,
+  "fps": 59.94,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Cane arc too wide on the right and too narrow on the left.MOV",
+  "label": "poor"
+ },
+ "poor/Cane hand not in midline": {
+  "file": "poor__Cane hand not in midline.npz",
+  "frames": 895,
+  "fps": 59.94,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Cane hand not in midline.MOV",
+  "label": "poor"
+ },
+ "poor/Out of step with the cane": {
+  "file": "poor__Out of step with the cane.npz",
+  "frames": 622,
+  "fps": 59.942,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Out of step with the cane.MOV",
+  "label": "poor"
+ },
+ "poor/Rolling of the wrist rather than lateral wrist movement": {
+  "file": "poor__Rolling of the wrist rather than lateral wrist movement.npz",
+  "frames": 1255,
+  "fps": 59.943,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "Rolling of the wrist rather than lateral wrist movement.MOV",
+  "label": "poor"
+ },
+ "good/001": {
+  "file": "good__001.npz",
+  "frames": 1115,
+  "fps": 59.941,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "001.MOV",
+  "label": "good"
+ },
+ "good/002": {
+  "file": "good__002.npz",
+  "frames": 1153,
+  "fps": 59.943,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "002.MOV",
+  "label": "good"
+ },
+ "good/003": {
+  "file": "good__003.npz",
+  "frames": 1049,
+  "fps": 59.943,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "003.MOV",
+  "label": "good"
+ },
+ "good/004": {
+  "file": "good__004.npz",
+  "frames": 538,
+  "fps": 59.944,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "004.MOV",
+  "label": "good"
+ },
+ "good/005": {
+  "file": "good__005.npz",
+  "frames": 1420,
+  "fps": 59.941,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "005.MOV",
+  "label": "good"
+ },
+ "good/013": {
+  "file": "good__013.npz",
+  "frames": 746,
+  "fps": 59.944,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "013.MOV",
+  "label": "good"
+ },
+ "extra/sweep_yt": {
+  "file": "extra__sweep_yt.npz",
+  "frames": 1710,
+  "fps": 30.0,
+  "W": 1280,
+  "H": 720,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/yolo_train/clips/sweep.mp4",
+  "label": "extra"
+ },
+ "extra/test_differentcharactergood": {
+  "file": "extra__test_differentcharactergood.npz",
+  "frames": 271,
+  "fps": 29.994,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/differentcharactergood.MOV",
+  "label": "extra"
+ },
+ "extra/test_good": {
+  "file": "extra__test_good.npz",
+  "frames": 476,
+  "fps": 29.994,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/good.MOV",
+  "label": "extra"
+ },
+ "extra/test_handnotcenter": {
+  "file": "extra__test_handnotcenter.npz",
+  "frames": 407,
+  "fps": 29.993,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/handnotcenter.MOV",
+  "label": "extra"
+ },
+ "extra/test_handrolling": {
+  "file": "extra__test_handrolling.npz",
+  "frames": 392,
+  "fps": 29.996,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/handrolling.MOV",
+  "label": "extra"
+ },
+ "extra/test_left": {
+  "file": "extra__test_left.npz",
+  "frames": 363,
+  "fps": 29.996,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/left.MOV",
+  "label": "extra"
+ },
+ "extra/test_narrow": {
+  "file": "extra__test_narrow.npz",
+  "frames": 424,
+  "fps": 29.993,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/narrow.MOV",
+  "label": "extra"
+ },
+ "extra/test_outofstep": {
+  "file": "extra__test_outofstep.npz",
+  "frames": 388,
+  "fps": 29.996,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/outofstep.MOV",
+  "label": "extra"
+ },
+ "extra/test_right": {
+  "file": "extra__test_right.npz",
+  "frames": 410,
+  "fps": 29.993,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/right.MOV",
+  "label": "extra"
+ },
+ "extra/test_wide": {
+  "file": "extra__test_wide.npz",
+  "frames": 425,
+  "fps": 29.993,
+  "W": 1920,
+  "H": 1080,
+  "detection_rate": 1.0,
+  "source": "/Users/nelson/Projects/COMP9900/demo3/test/wide.MOV",
+  "label": "extra"
+ }
+}

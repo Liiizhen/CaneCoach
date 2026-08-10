@@ -189,7 +189,7 @@ approaches can be compared.
 | `ROLL_DB` | 12.0 | Deadband for roll cycle detection |
 | `ROLL_JUMP` | 90.0 | A per-frame jump larger than this is a palm-normal sign flip, not motion |
 | `GAP_RESET` | 0.3 | A detection gap longer than this (s) resets the rhythm tracker |
-| `RHYTHM_CV` | 0.35 | Period variability above which "keep a steady rhythm" is cued |
+| `RHYTHM_CV` | 0.35 | Retained but **inactive**: the wrist-swing evenness cue was retired because it is not in the client's checklist (their rhythm rule is cane-tap vs step frequency — the tempo band in §4). Roll periods are still tracked for future use |
 
 The offline rolling detector uses a separate threshold in `pipeline.py`
 (`ROLL_STD`, 100° of knuckle-angle spread over a 3 s window). True rolling
@@ -202,11 +202,11 @@ detection gate, deliberately lower than the pose student's `CONF` of 0.25
 because a hand in a far-view crop is a far smaller target) and `HAND_LIVE_VIS`
 (0.3, the mean landmark confidence below which the frame is treated as no hand).
 
-`HAND21_LIVE=0` switches the live path back to **MediaPipe Hands**. The two are
-complementary rather than ranked: MediaPipe expects a hand filling a good part
-of the frame and is the better model for a true close-up, while hand21 reads a
-hand the pose model has already located. Streamed through the live socket at
-1280 px capture, measured per frame:
+hand21 was chosen over **MediaPipe Hands**, the off-the-shelf alternative
+evaluated during development: MediaPipe expects a hand filling a good part of
+the frame, while hand21 reads a hand the pose model has already located — which
+is what makes the hand readable at practice distance. Streamed through the live
+socket at 1280 px capture, measured per frame:
 
 | footage | MediaPipe | hand21 |
 |---|---|---|
@@ -229,7 +229,7 @@ sweep view stays at 480.
 
 ## 7. What these numbers are and are not
 
-They are calibrated against **a small labelled set**: 13 clips from the client
+They are calibrated against **a small labelled set**: 14 clips from the client
 and 9 filmed by the team, covering two locations, two cameras and three
 subjects. They reproduce every label in that set and stay silent on correct
 technique. They have **not** been validated against a wider population, and no
@@ -249,7 +249,9 @@ Two specific limits to keep in view when retuning:
   anyone could add to this project.
 
 The recommended way to retune is to record footage that an O&M specialist has
-graded, run it through the offline replay in `demo3/kpcache/replay.py` (which
-reproduces the live rules exactly from cached keypoints, so a full sweep of
-threshold values takes seconds), and move the bands until the cues match the
-grading.
+graded, cache it with `tools/replay/build_cache.py`, and sweep candidate
+thresholds with the offline replay in `tools/replay/replay.py` (which
+reproduces the live rules exactly from cached keypoints, so checking a change
+against the whole labelled set takes seconds), moving the bands until the cues
+match the grading. `tools/replay/README.md` walks through the loop; the cached
+keypoints for the current labelled set ship in `tools/replay/caches/`.

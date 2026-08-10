@@ -1,8 +1,8 @@
 """Streaming signal-processing + feedback for cane technique (FAR sweep + NEAR roll).
 
 Two analyzers, per-frame streaming, no I/O:
-  FarGuidance  <- (t, tip_lat, body_angle)   from the far student (8-kpt)
-  NearGuidance <- (t, roll2d, palm3d)        from MediaPipe Hands
+  FarGuidance  <- (t, tip_lat, body_angle)   from the far pose student
+  NearGuidance <- (t, roll2d, palm3d)        from the 21-kpt hand landmarks
 
 Design: smooth (EMA) -> reversal detection with a deadband -> per-half-cycle
 metrics (peak / amplitude / duration) -> threshold against O&M-informed bands ->
@@ -105,7 +105,7 @@ CONFIG = {
     "R_BAD": 45.0, "ROLL_DB": 12.0,
     "ROLL_JUMP": 90.0,     # per-frame roll jump above this => palm-normal sign flip, drop it
     "GAP_RESET": 0.3,      # detection gap (s) above this => reset rhythm (don't span dropouts)
-    "RHYTHM_CV": 0.35,     # period coeff-of-variation above this => "keep a steady rhythm"
+    "RHYTHM_CV": 0.35,     # period coeff-of-variation; cue retired (see NearGuidance.update), periods still tracked
     # ---- FAR: out-of-step (cane-gait coordination, needs the 14-kpt student).
     # Client definition: the cane tip should be on the side of the REAR foot,
     # i.e. opposite the stepping foot. step signal = ankle-y difference / torso.
@@ -606,8 +606,8 @@ class FarGuidance:
 
 
 class NearGuidance:
-    """Grip-roll technique from MediaPipe hand: roll amplitude + rhythm.
-    Prefers the 3-D palm tilt (world landmarks); falls back to the 2-D knuckle line."""
+    """Grip-roll technique from the 21-kpt hand landmarks: roll amplitude + rhythm.
+    Prefers the 3-D palm tilt when available; falls back to the 2-D knuckle line."""
     def __init__(self, cfg=CONFIG):
         self.c = cfg
         self.uw = Unwrap(); self.roll = EMA(0.4)
@@ -646,8 +646,8 @@ class NearGuidance:
         # rolling = the knuckle line KEEPS oscillating hard. Amplitude of one
         # swing cannot separate rolling from normal lateral sweep in far view
         # (client-clip audit: good clips also swing >45 deg); sustained 3s-window
-        # std does: >60 deg for 2+ consecutive windows, windows >150 deg are
-        # tracker glitches.
+        # std does: >ROLL_STD (100 deg, see pipeline.py) for 2+ consecutive
+        # windows, windows >150 deg are tracker glitches.
         hc = self.cyc.update(t, self.roll(u))
         if hc:
             # Half-cycle periods are still tracked: the client's real rhythm rule

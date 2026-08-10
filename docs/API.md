@@ -29,8 +29,8 @@ code, env `SUPERVISOR_INVITE_CODE`). RBAC is enforced server-side and covered by
 **Example**
 ```json
 POST /api/auth/login
-{"email": "demo2@test.com", "password": "pass1234"}
-→ 200 {"token": "…", "user": {"id": 3, "role": "trainee", …}}
+{"email": "trainee@example.com", "password": "password"}
+→ 200 {"token": "…", "user": {"id": 1, "role": "trainee", …}}
 ```
 
 ## Sessions — `/api/sessions`
@@ -43,7 +43,8 @@ POST /api/auth/login
 | DELETE | `/{session_id}` | ✅ owner | delete session + archived media |
 | POST | `/{session_id}/stream/start` | ✅ owner | begin live streaming state |
 | POST | `/{session_id}/stream/stop` | ✅ owner | end live session, archive video |
-| WS | `/api/sessions/{session_id}/stream/ws?token=` | ✅ via query token | browser sends 480p JPEG frames (~8 fps, backpressure); server returns per-frame `{task, t, kpts[14], angle/roll, events[]}` |
+| WS | `/api/sessions/{session_id}/stream/ws?token=` | ✅ owner, via query token | browser sends 480p JPEG frames (~8 fps, backpressure); server returns per-frame `{task, t, kpts[14], angle/roll, events[]}` |
+| WS | `/api/sessions/{session_id}/stream/watch?token=` | ✅ linked supervisor/admin, via query token | read-only live monitor: receives the same frames, keypoints and cues the trainee sees; cannot stream into the session |
 
 **Live WS frame reply (sweep)**
 ```json
@@ -60,7 +61,7 @@ POST /api/auth/login
 |---|---|---|---|
 | POST | `/upload/video` | ✅ | multipart video (≤500 MB, nginx-tuned); synchronous CV analysis → timestamped feedback events |
 | GET | `/video-analysis/history` | ✅ | past analyses (History hub) |
-| GET | `/videos/{session_id}` | ✅ owner/supervisor | archived session video (streamed webm, seekable) |
+| GET | `/videos/{session_id}` | ✅ owner/supervisor | archived session video, seekable (mp4 for normalised uploads, webm for live recordings) |
 | GET | `/videos/{session_id}/thumb` | ✅ | thumbnail |
 | GET | `/sessions/{session_id}/events` | ✅ | CV feedback events for replay timeline |
 | PATCH | `/events/{event_id}` | ✅ supervisor | curate an AI cue (edit/approve) |

@@ -26,11 +26,35 @@ for trainees & supervisors) · [`docs/CLIENT_HANDOVER.md`](docs/CLIENT_HANDOVER.
 | Frontend | React 18 + Vite, react-router (role-split: trainee / supervisor) |
 | Backend  | FastAPI, layered (controllers / services / repositories)    |
 | Database | PostgreSQL                                                  |
-| CV       | Distilled 14-kpt YOLO11n-pose + distilled 21-kpt hand21 (ONNX Runtime, CPU), MediaPipe Hands as fallback, rule-based guidance |
+| CV       | Distilled 14-kpt YOLO11n-pose + distilled 21-kpt hand21 (ONNX Runtime, CPU), rule-based guidance |
 | Infra    | Docker Compose, GitHub Actions CI                           |
 
 Architecture follows the proposal: backend layers (Fig 7), frontend portals
 (Fig 6), data model (Fig 8), CV pipeline (Fig 9).
+
+## Engineering highlights
+
+- **A single distilled pose model** replaces a two-model perception stack:
+  person + cane grip/tip + ankles in one 14-keypoint schema, 13 ms per frame
+  on CPU, distilled from a 170 ms teacher ensemble
+  ([design decisions](docs/CLIENT_HANDOVER.md#3-key-design-decisions-what--why))
+- **A second distilled model (hand21)** reads the cane hand from a crop the
+  pose model places around the grip — 45.4% frame detection at practice
+  distance where the off-the-shelf alternative managed 1.0%
+  ([measurements](docs/TUNING.md#5-wrist-rolling))
+- **Out-of-step detection is a phase test**, correlating cane tip against
+  gait over one walking cycle: 0 false positives on the 23-clip labelled
+  set where naive stride counting produced 2
+  ([calibration](docs/TUNING.md#3-canegait-coordination-out-of-step))
+- **Every threshold is a calibrated, documented, runtime-tunable parameter**
+  (`params.json`), each with the measured class separation that justifies it
+  ([TUNING.md](docs/TUNING.md))
+- **Rules stay robust under stream loss**: simulated at the live 8 fps rate,
+  no false cues up to 25% frame loss, faults still caught at 40%
+- **174 automated tests in three layers** (unit / component / E2E), run by CI
+  on every push, with happy and sad paths throughout (below)
+- End-to-end feedback latency **23 ms median** (sweep) / **56 ms** (hand)
+  against the client's 200 ms requirement — measured, not estimated
 
 ## Run locally
 
@@ -48,8 +72,9 @@ Seed accounts (password `password`): `trainee@example.com`, `supervisor@example.
 ```
 backend/app/   controllers/ services/ repositories/ db.py main.py
 backend/app/cv/  pose model, geometry, rules layer, ONNX model files
-frontend/src/  pages/ auth/ api.js App.jsx
+frontend/src/  pages/ components/ stores/ hooks/ lib/ App.tsx
 db/init.sql    schema + seed
+tools/replay/  offline rule replay over cached keypoints (threshold retuning)
 ```
 
 See `CONTRIBUTING.md` for the git workflow.
@@ -87,7 +112,7 @@ are all tested without a database.
 codes and error mapping (400/401/403/404/409/422/429), the admin-never-
 self-service and supervisor-invite gates, and the login throttle.
 
-**2. Frontend unit & component tests** (vitest + testing-library — 22 tests):
+**2. Frontend unit & component tests** (vitest + testing-library — 37 tests):
 
 ```
 cd frontend && npm test
@@ -100,7 +125,13 @@ watch page, never the replay page), and the cross-tab auth rule: tabs share
 localStorage, so signing in as a second account elsewhere must move this tab
 to that account rather than leave it rendering pages it can no longer use.
 The speech switch is covered both ways: turning it back on has to revive a
-synthesiser the browser may have left paused, not just flip a flag.
+synthesiser the browser may have left paused, not just flip a flag. Page-level
+suites cover the login role gate (selecting "trainee" must never open a
+supervisor account), upload validation and hand-off (format/size rejection
+before any bytes move, analysis events landing in the store, the chosen task
+type travelling with the request), and the replay timeline's data rules —
+events to annotations with tone and mm:ss stamps, supervisor notes merged in,
+and an archived session never borrowing the video or events of a newer upload.
 
 **3. RBAC E2E integration tests** (11 tests against the real compose stack):
 
@@ -141,9 +172,9 @@ the unit layers above isolate logic without I/O instead of mocking.
   close-up of the hand alone gives it nothing to aim at. Detection also scales
   hard with capture resolution — measured 0% at 480 px wide, 29.1% at 960 and
   45.4% at 1280 on the same clip — which is why the hand view captures at 1280 while
-  the sweep view stays at 480. `HAND21_LIVE=0` falls back to MediaPipe Hands,
-  which is the better choice for a genuine close-up but detected 1.0% of frames
-  on far-view footage where hand21 reaches 45.4%.
+  the sweep view stays at 480. (MediaPipe Hands, evaluated as the alternative
+  during development, detected 1.0% of frames on the same far-view footage —
+  which is why the crop-based cascade was built.)
 - **Out-of-step and tempo need feet in frame and an intact stream.** Both gate
   on ankle confidence and on how much of their window actually arrived: a
   correlation over a window that is mostly dropped frames describes the

@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 WORKDIR /app
-# System libs for the CV pipeline (opencv/mediapipe): OpenGL + glib runtime.
+# System libs for the CV pipeline (opencv): OpenGL + glib runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libgles2 libegl1 libglib2.0-0 ffmpeg \
     && rm -rf /var/lib/apt/lists/*

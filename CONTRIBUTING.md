@@ -1,18 +1,21 @@
 # Contributing — team workflow
 
-## Branching (GitHub Flow)
+## Branching
 
-- `main` is protected and always deployable. No direct pushes.
-- One feature branch per Jira story, named by issue key:
-  `feature/CC-1-trainee-registration`, `feature/CC-4-rbac`, `spike/cv-feasibility`.
-- Commit messages start with the key: `CC-4: enforce role check on session routes`.
+- `main` is protected and always deployable; it only receives release merges
+  from `develop`. No direct pushes.
+- `develop` is the integration branch. One feature branch per Jira story,
+  branched off `develop` and named by issue key:
+  `F15CDONUT-38-out-of-step-rule`, `F15CDONUT-21-supervisor-live-watch`.
+  (Sprint 1 predates the Jira project and used proposal keys: `feature/CC-4-rbac`.)
+- Commit messages reference the key where one exists.
 
 ## Pull requests
 
-1. Branch off latest `main`.
-2. Open a PR; CI must pass.
+1. Branch off latest `develop`.
+2. Open a PR into `develop`; CI must pass.
 3. At least 1 reviewer approves (backend: Yiyang ↔ Alexander; frontend: Baole ↔ Miaowei).
-4. Squash-merge into `main`.
+4. Squash-merge. `develop` is merged to `main` as a release at each demo/submission.
 
 ## Directory ownership (avoid conflicts)
 

@@ -87,12 +87,12 @@ Three layers, all run by CI on every push (`.github/workflows/ci.yml`). Full
 descriptions of what each layer covers are in `README.md`.
 
 ```bash
-# 1. Backend unit tests (97) — no database needed
+# 1. Backend unit tests (126) — no database needed
 cd backend && pip install pytest httpx2
 pytest tests/test_guidance.py tests/test_geometry.py \
        tests/test_services.py tests/test_controllers.py
 
-# 2. Frontend unit and component tests (13)
+# 2. Frontend unit and component tests (37)
 cd frontend && npm install && npm test
 
 # 3. RBAC end-to-end tests (11) — against the running stack

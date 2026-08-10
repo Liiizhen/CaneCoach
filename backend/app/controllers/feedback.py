@@ -4,8 +4,8 @@ Fills the Sprint 1 stub: an uploaded practice clip is run through the CV pipelin
 (cv/pipeline.py) and the resulting feedback events are returned for the review page.
 
 Also hosts the live-practice WebSocket (E3/E4): the browser streams webcam JPEG
-frames; per the session's task_type we run the sweep student (ONNX) or MediaPipe
-hand pipeline per frame and push back keypoints + spoken-cue events.
+frames; per the session's task_type we run the sweep student or the hand21
+grip-crop pipeline (both ONNX) per frame and push back keypoints + spoken-cue events.
 """
 import asyncio
 import base64
@@ -462,7 +462,7 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
 
     Auth via ?token= (WebSocket cannot send an Authorization header from the
     browser). The session's task_type picks the model: sweep -> pose student,
-    hand -> MediaPipe hand roll.
+    hand -> hand21 roll on a pose-located grip crop.
     """
     payload = auth_service.decode_token(token)
     user = user_repository.get_by_id(int(payload["sub"])) if payload else None
@@ -479,15 +479,6 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
     task = session["task_type"]
     await ws.accept()
     guide = FarGuidance() if task == "sweep" else NearGuidance()
-    # Live hand roll runs hand21 on a crop the pose model places around the
-    # grip. HAND21_LIVE=0 falls back to MediaPipe Hands, which expects a hand
-    # filling the frame — the right model for a true close-up, and the wrong
-    # one at practice distance, where it found a hand in 1% of our frames.
-    # Only build the MediaPipe landmarker when that fallback is selected:
-    # loading it costs a second of TFLite start-up the default path never uses.
-    _use_mediapipe = task == "hand" and os.environ.get("HAND21_LIVE") == "0"
-    hand = pipeline.new_hand_landmarker() if _use_mediapipe else None
-    hand_target = pipeline.HandTarget() if _use_mediapipe else None
     t0 = time.monotonic()
     fired = []                     # events of this live session -> persisted on disconnect
     try:
@@ -499,10 +490,8 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
             t = time.monotonic() - t0
             if task == "sweep":            # inference blocks: off the event loop
                 out = await run_in_threadpool(pipeline.sweep_live_frame, frame, t, guide)
-            else:
-                fn = (pipeline.hand_live_frame if _use_mediapipe
-                      else pipeline.hand21_live_frame)
-                out = await run_in_threadpool(fn, frame, t, hand, guide, hand_target)
+            else:                          # hand roll: hand21 on a pose-located grip crop
+                out = await run_in_threadpool(pipeline.hand21_live_frame, frame, t, guide)
             for e in out.get("events") or []:
                 fired.append({"kind": e["kind"], "cue": e["cue"], "value": e["value"],
                               "confidence": e["confidence"], "t_ms": int(e["t"] * 1000)})
@@ -512,8 +501,6 @@ async def live_stream_ws(ws: WebSocket, session_id: int, token: str = ""):
         pass
     finally:
         await _notify_watchers_end(session_id)
-        if hand is not None:
-            hand.close()
         try:
             feedback_repository.bulk_insert(session_id, fired)
             session_service.stop_stream(session_id)   # a dropped socket still ends the session

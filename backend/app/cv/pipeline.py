@@ -1,14 +1,17 @@
 """CV analysis pipeline (proposal Fig 9) — real implementation.
 
-Sprint 1 shipped this as a stub; this is the Sprint 2 build. Runs on an uploaded
-practice clip and returns spoken-cue feedback events.
+Sprint 1 shipped this as a stub; this Sprint 3 build runs the deployed stack:
 
-  sweep : distilled 8-kpt pose student (ONNX) -> body-frame cane angle -> FarGuidance
-  hand  : MediaPipe Hands (VIDEO) -> knuckle/palm roll -> NearGuidance
+  sweep : distilled pose student (ONNX, kpt count auto-detected from the export;
+          deployed: 14-kpt student14 = person + cane grip/tip + ankles)
+          -> body-frame cane angle + gait signals -> FarGuidance
+  hand  : hand21 (distilled 21-kpt, ONNX) on a crop the pose model places
+          around the grip -> knuckle roll -> NearGuidance
 
-Uses onnxruntime (no torch/ultralytics) so the backend stays light. The 8 kpts are
-[L_sh R_sh L_hip R_hip L_wrist R_wrist grip tip]; the sweep pivots about the wrist
-nearest the grip (fallback grip). FeedbackEvent shape matches the Sprint 1 contract.
+Uses onnxruntime (no torch/ultralytics) so the backend stays light. Kpt schema:
+[L_sh R_sh L_hip R_hip L_wrist R_wrist grip tip L_elbow R_elbow L_edge R_edge
+L_ankle R_ankle]; the sweep pivots about the wrist nearest the grip (fallback
+grip). FeedbackEvent shape matches the Sprint 1 contract.
 """
 from dataclasses import dataclass, asdict
 from pathlib import Path
@@ -25,7 +28,6 @@ MODELS = Path(__file__).parent / "models"
 # (e.g. the 320-input INT8 export) without touching the default deployment.
 STUDENT = os.environ.get("STUDENT_ONNX", str(MODELS / "cane_body_student.onnx"))   # v2: 12 kpts
 HAND21 = str(MODELS / "hand21.onnx")               # crop-level 21-kpt hand (roll analysis)
-HAND_TASK = str(MODELS / "hand_landmarker.task")
 CANE_GRIP = str(MODELS / "cane_grip.onnx")
 RTMDET_HAND = str(MODELS / "rtmdet_hand.onnx")
 RTMPOSE_HAND = str(MODELS / "rtmpose_hand.onnx")
@@ -52,7 +54,6 @@ class FeedbackEvent:
 
 # ---- lazy singletons (models load once per process) ----
 _student = None
-_hand = None
 _cane = None
 
 
@@ -69,18 +70,6 @@ def _get_student():
         _student = ort.InferenceSession(STUDENT, providers=["CPUExecutionProvider"])
     return _student
 
-
-def _get_hand():
-    global _hand
-    if _hand is None:
-        import mediapipe as mp
-        from mediapipe.tasks import python as mpp
-        from mediapipe.tasks.python import vision
-        _hand = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-            base_options=mpp.BaseOptions(model_asset_path=HAND_TASK),
-            running_mode=vision.RunningMode.VIDEO, num_hands=2,
-            min_hand_detection_confidence=0.4, min_tracking_confidence=0.3))
-    return _hand
 
 
 def _letterbox(frame, size=None):
@@ -403,55 +392,6 @@ def _grip_point(frame):
     return None
 
 
-class HandTarget:
-    """Locks hand analysis onto the cane-holding hand.
-
-    MediaPipe with num_hands=2 reports every hand it sees; without this the
-    VIDEO tracker happily follows the free hand for a whole clip. The cane
-    detector refreshes the grip position every `every` frames and the hand
-    whose palm sits closest to it wins; between refreshes selection sticks to
-    the previously chosen hand."""
-
-    PALM = [0, 5, 9, 13, 17]
-
-    def __init__(self, every: int = 10):
-        self.every = every
-        self.grip = None
-        self.last = None
-        self.i = 0
-        self.grip_age = 0    # frames since last confirmation
-
-    def pick(self, frame, hands_px):
-        if self.i % self.every == 0 or self.grip is None:
-            g = _grip_point(frame)
-            if g is not None:
-                self.grip = g
-                self.grip_age = 0
-        self.i += 1
-        self.grip_age += 1
-        if self.grip is not None and self.grip_age > 3 * self.every:
-            self.grip = None      # stale/false grip must not veto real hands forever
-        if not hands_px:
-            return None
-        def centre(pts):
-            return pts[self.PALM].mean(axis=0)
-        def span(pts):
-            return float(np.linalg.norm(pts[5] - pts[17]) + 1e-6)
-        if self.grip is not None:
-            idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.grip))))
-            # identity gate: nearest hand still far from the grip means the cane
-            # hand is not visible this frame - report nothing rather than the
-            # free hand.
-            if float(np.hypot(*(centre(hands_px[idx]) - self.grip))) > 3.0 * span(hands_px[idx]):
-                return None
-        elif self.last is not None:
-            idx = min(range(len(hands_px)), key=lambda k: float(np.hypot(*(centre(hands_px[k]) - self.last))))
-        else:
-            idx = 0
-        self.last = centre(hands_px[idx])
-        return idx
-
-
 _rtm_hand = None
 
 
@@ -470,8 +410,8 @@ def _hand_events(video_path):
     """Offline hand analysis: cane grip anchor -> RTMDet hand boxes -> pick the
     cane hand -> 1.3x margin crop -> RTMPose-Hand 21 kpts -> NearGuidance.
 
-    Pretrained RTMDet/RTMPose replace MediaPipe here (99% vs 95% cane-hand
-    coverage on client-style close-ups); live keeps MediaPipe for latency."""
+    Pretrained RTMDet/RTMPose won the offline seat on accuracy (99% cane-hand
+    coverage on client-style close-ups); live uses hand21 for latency."""
     det, rtm = _get_rtm_hand()
     guide = NearGuidance()
     cap = cv2.VideoCapture(video_path)
@@ -525,57 +465,7 @@ def _hand_events(video_path):
     return events
 
 
-def _hand_events_mediapipe(video_path):
-    import mediapipe as mp
-    hand = new_hand_landmarker()   # fresh: VIDEO mode is stateful and needs monotonic timestamps
-    guide = NearGuidance()
-    target = HandTarget()
-    cap = cv2.VideoCapture(video_path)
-    try:
-        fps = cap.get(cv2.CAP_PROP_FPS) or 30
-        events, fi = [], -1
-        while True:
-            ok, f = cap.read()
-            if not ok:
-                break
-            fi += 1
-            t = fi / fps
-            im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(f, cv2.COLOR_BGR2RGB))
-            res = hand.detect_for_video(im, int(t * 1000))
-            roll2d = palm3d = np.nan
-            H, W = f.shape[:2]
-            hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
-            sel = target.pick(f, hands_px)
-            if sel is not None:
-                pts = hands_px[sel]
-                # reject wrist-dragged-onto-cane mis-fits
-                if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
-                    v = pts[17] - pts[5]
-                    roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-                    if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
-                        wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
-                        n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
-                        palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
-            for e in guide.update(t, roll2d=roll2d, palm3d=palm3d):
-                events.append(FeedbackEvent(e["kind"], e["cue"], e["value"], e["confidence"], int(e["t"] * 1000)))
-    finally:
-        cap.release()
-        hand.close()
-    return events
-
-
 # ---- live streaming (per-frame, stateful guidance per connection) ----
-
-def new_hand_landmarker():
-    """Fresh VIDEO-mode landmarker for one live connection (tracking is stateful)."""
-    import mediapipe as mp
-    from mediapipe.tasks import python as mpp
-    from mediapipe.tasks.python import vision
-    return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=mpp.BaseOptions(model_asset_path=HAND_TASK),
-        running_mode=vision.RunningMode.VIDEO, num_hands=2,
-        min_hand_detection_confidence=0.4, min_tracking_confidence=0.3))
-
 
 def sweep_live_frame(frame, t: float, guide) -> dict:
     """One sweep frame -> normalized 12 kpts + body angle + events."""
@@ -616,18 +506,14 @@ HAND_LIVE_VIS = 0.3     # mean hand21 keypoint confidence below this = no hand
 HAND21_CONF = 0.10
 
 
-def hand21_live_frame(frame, t: float, hand, guide, target=None) -> dict:
-    """Live hand roll from hand21 on a pose-located grip crop (the default).
+def hand21_live_frame(frame, t: float, guide) -> dict:
+    """Live hand roll from hand21 on a pose-located grip crop.
 
     hand21 is a CROP-level model. An earlier attempt ran it on the whole
     letterboxed frame and detected nothing on a webcam; the offline rolling
     analysis has always cropped to the grip first, so this variant does the
     same — the student pose locates the grip, the crop goes to hand21, and the
     landmarks are mapped back to frame coordinates for the overlay.
-
-    `hand`/`target` are accepted so the controller can swap implementations
-    without changing its call; neither is used (hand21 is a stateless
-    singleton).
     """
     H, W = frame.shape[:2]
     sess = _get_student()
@@ -661,36 +547,6 @@ def hand21_live_frame(frame, t: float, hand, guide, target=None) -> dict:
                 v = hk[17, :2] - hk[5, :2]
                 roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
     events = guide.update(t, roll2d=roll2d)
-    return {"task": "hand", "t": round(t, 2), "lm": lm,
-            "roll": None if np.isnan(roll2d) else round(roll2d, 1),
-            "events": events}
-
-
-def hand_live_frame(frame, t: float, hand, guide, target=None) -> dict:
-    """One hand frame -> normalized 21 landmarks + roll signals + events.
-
-    `target` (HandTarget) locks onto the cane-holding hand; without it the
-    first detected hand wins (old behaviour)."""
-    import mediapipe as mp
-    im = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    res = hand.detect_for_video(im, int(t * 1000))
-    roll2d = palm3d = np.nan
-    lm = None
-    H, W = frame.shape[:2]
-    hands_px = [np.array([[p.x * W, p.y * H] for p in h], np.float32) for h in res.hand_landmarks or []]
-    sel = target.pick(frame, hands_px) if target is not None else (0 if hands_px else None)
-    if sel is not None:
-        h = res.hand_landmarks[sel]
-        pts = hands_px[sel]
-        if np.linalg.norm(pts[0] - pts[9]) / (np.linalg.norm(pts[5] - pts[17]) + 1e-6) <= 4.0:   # cane-GRIPPING hands foreshorten the knuckle span; real grips measure up to ~4.1
-            lm = [[round(p.x, 4), round(p.y, 4)] for p in h]
-            v = pts[17] - pts[5]
-            roll2d = float(np.degrees(np.arctan2(v[1], v[0])))
-            if res.hand_world_landmarks and len(res.hand_world_landmarks) > sel:
-                wl = np.array([[p.x, p.y, p.z] for p in res.hand_world_landmarks[sel]], np.float32)
-                n = np.cross(wl[5] - wl[0], wl[17] - wl[0]); n /= np.linalg.norm(n) + 1e-6
-                palm3d = float(np.degrees(np.arctan2(n[0], n[2])))
-    events = guide.update(t, roll2d=roll2d, palm3d=palm3d)
     return {"task": "hand", "t": round(t, 2), "lm": lm,
             "roll": None if np.isnan(roll2d) else round(roll2d, 1),
             "events": events}
